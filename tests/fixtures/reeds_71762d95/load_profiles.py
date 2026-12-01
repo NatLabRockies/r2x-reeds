@@ -1,20 +1,11 @@
 """Load profile sample from ReEDS run 71762d95."""
 
-from collections.abc import Callable, Mapping
-
 import polars as pl
 import pytest
 
 
 @pytest.fixture
-def reeds_71762d95_load_profiles(
-    reeds_71762d95_sources: Mapping[str, Callable[[], pl.DataFrame]],
-) -> pl.DataFrame:
-    """Return the load profile sample."""
-    return reeds_71762d95_sources["load_profiles"]()
-
-
-def frame() -> pl.DataFrame:
+def reeds_71762d95_load_profiles() -> pl.DataFrame:
     """Return two decoded hourly load rows."""
     return pl.DataFrame(
         [

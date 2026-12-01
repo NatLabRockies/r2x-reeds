@@ -1522,6 +1522,7 @@ def test_public_parser_builds_peak_and_profile_from_same_load_source(
     assert metadata[0].features == {"solve_year": 2032, "weather_year": 2012}
 
 
+@pytest.mark.reeds_version(commit="71762d95")
 @pytest.mark.parametrize("load_region", ["CA_LA", "Ca_La", "ca_la"], ids=["uppercase", "mixed", "lowercase"])
 def test_versioned_reeds_loads_match_hierarchy_and_preserve_profile(
     reeds_71762d95_hierarchy: pl.DataFrame,

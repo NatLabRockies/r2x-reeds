@@ -1,20 +1,11 @@
 """Hierarchy sample from ReEDS run 71762d95."""
 
-from collections.abc import Callable, Mapping
-
 import polars as pl
 import pytest
 
 
 @pytest.fixture
-def reeds_71762d95_hierarchy(
-    reeds_71762d95_sources: Mapping[str, Callable[[], pl.DataFrame]],
-) -> pl.DataFrame:
-    """Return the hierarchy sample."""
-    return reeds_71762d95_sources["hierarchy"]()
-
-
-def frame() -> pl.DataFrame:
+def reeds_71762d95_hierarchy() -> pl.DataFrame:
     """Return the CA_LA hierarchy row."""
     return pl.DataFrame(
         [

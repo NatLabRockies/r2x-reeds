@@ -85,6 +85,7 @@ markers = [
     "slow: Slow tests (>1s)",
     "smoke: Quick smoke tests for basic functionality",
     "polars: Tests exercising Polars-backed table decoding or processing",
+    "reeds_version(commit): ReEDS source commit for a test",
 ]
 
 [tool.ruff]

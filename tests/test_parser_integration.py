@@ -116,6 +116,7 @@ def test_load_profiles_exposes_one_solve_year_column(data_store, reeds_config) -
     assert load_profiles.columns.count("solve_year") == 1
 
 
+@pytest.mark.reeds_version(commit="71762d95")
 def test_load_profiles_reads_named_hdf5_year_index(
     tmp_path: Path, reeds_71762d95_load_profiles: pl.DataFrame
 ) -> None:
