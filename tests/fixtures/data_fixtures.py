@@ -3,6 +3,7 @@
 import csv
 import json
 import shutil
+import tarfile
 import zipfile
 from collections.abc import Mapping
 from pathlib import Path
@@ -91,6 +92,16 @@ def fixed_om_inputs(test_data_path: Path) -> Path:
 def test_data_path() -> Path:
     """Default test data directory."""
     return Path(__file__).parent.parent / "data"
+
+
+@pytest.fixture
+def reeds_71762d95_run_path(tmp_path: Path, test_data_path: Path) -> Path:
+    """Extract the ReEDS run subset documented in tests/data/reeds_71762d95.md."""
+    run_path = tmp_path / "reeds_71762d95"
+    run_path.mkdir()
+    with tarfile.open(test_data_path / "reeds_71762d95.tar.xz", mode="r:xz") as archive:
+        archive.extractall(run_path, filter="data")
+    return run_path
 
 
 @pytest.fixture(scope="session")

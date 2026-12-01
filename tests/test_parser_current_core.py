@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import csv
 import json
 import shutil
 from datetime import datetime, timedelta
@@ -1519,49 +1520,36 @@ def test_public_parser_builds_peak_and_profile_from_same_load_source(
     assert metadata[0].features == {"solve_year": 2032, "weather_year": 2012}
 
 
+def test_versioned_reeds_fixture_preserves_source_commit(reeds_71762d95_run_path: Path) -> None:
+    with (reeds_71762d95_run_path / "meta.csv").open(newline="", encoding="utf-8") as source:
+        metadata = next(csv.DictReader(source))
+    assert metadata["commit"] == "71762d95ec26acb9597f9e62958ca02682209d56"
+    assert metadata["tag"] == ""
+
+
 @pytest.mark.parametrize("load_region", ["CA_LA", "Ca_La", "ca_la"], ids=["uppercase", "mixed", "lowercase"])
 def test_public_parser_matches_load_regions_from_recent_reeds_run(
-    reeds_run_path: Path, tmp_path: Path, load_region: str
+    reeds_71762d95_run_path: Path, load_region: str
 ) -> None:
-    # CA_LA and its 2030 loads are from this ReEDS CI run:
-    # https://github.com/ReEDS-Model/ReEDS/actions/runs/46525123840
-    # Merge commit: https://github.com/ReEDS-Model/ReEDS/commit/71762d95ec26acb9597f9e62958ca02682209d56
-    # The remaining inputs use the legacy Pacific fixture.
-    run_path = tmp_path / "run"
-    shutil.copytree(reeds_run_path, run_path)
-    inputs = run_path / "inputs_case"
-    with (inputs / "hierarchy.csv").open("a", encoding="utf-8") as hierarchy:
-        hierarchy.write("CA_LA,WECC_CA,CAISO,CAISO,Pacific,CA,western,USA,pacific,California,CAISO,CAISO\n")
-    (run_path / "outputs" / "cap_ivrt.csv").write_text(
-        "i,v,r,t,Value\ncan-imports,new1,p1,2030,1\n", encoding="utf-8"
-    )
-    regions = [*(f"p{index}" for index in range(1, 12)), load_region]
-    loads = np.asarray([[*([1.0] * 11), 14061.46484375], [*([2.0] * 11), 13551.966796875]], dtype=np.float32)
-    with h5py.File(inputs / "load.h5", "w") as handle:
-        handle.create_dataset("columns", data=np.asarray(regions, dtype="S8"))
-        handle.create_dataset("data", data=loads)
-        handle.create_dataset("index_0", data=np.asarray([2030, 2030]))
-        handle.create_dataset(
-            "index_1",
-            data=np.asarray(["2012-01-01T00:00:00-06:00", "2012-01-01T01:00:00-06:00"], dtype="S25"),
-        )
-        handle.create_dataset("index_names", data=np.asarray(["year", "datetime"], dtype="S10"))
+    with h5py.File(reeds_71762d95_run_path / "inputs_case" / "load.h5", "r+") as handle:
+        columns = handle["columns"]
+        region_index = list(columns[:]).index(b"CA_LA")
+        columns[region_index] = load_region.encode("utf-8")
 
-    config_path = copy_package_config(tmp_path)
-    configure_csv_sources(config_path)
-    config = ReEDSConfig(
-        solve_year=2030, weather_year=2012, excluded_techs=[], config_path_override=config_path
-    )
-    result = ReEDSParser.from_context(PluginContext(config=config, store=DataStore(path=run_path))).run()
+    config = ReEDSConfig(solve_year=2030, weather_year=2012, scenario="github_Pacific")
+    result = ReEDSParser.from_context(
+        PluginContext(config=config, store=DataStore(path=reeds_71762d95_run_path))
+    ).run()
 
     assert result.system is not None
     demand = result.system.get_component(ReEDSDemand, "ca_la_load_2030")
     assert demand.region.name == "ca_la"
-    assert demand.max_active_power == pytest.approx(14061.46484375)
+    assert demand.max_active_power == pytest.approx(14156.4873046875)
     profile = get_time_series(
         result.system, demand, name="max_active_power", solve_year=2030, weather_year=2012
     )
-    np.testing.assert_array_equal(profile.data, [14061.46484375, 13551.966796875])
+    assert len(profile.data) == 24
+    np.testing.assert_array_equal(profile.data[:2], [14061.46484375, 13551.966796875])
 
 
 def test_public_parser_keeps_load_peaks_for_every_selected_solve_year(
