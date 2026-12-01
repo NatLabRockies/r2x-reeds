@@ -1,11 +1,15 @@
-"""Load profile sample from ReEDS run 71762d95."""
+"""Load profile sample from ReEDS commit 71762d95.
+
+Run: https://github.com/ReEDS-Model/ReEDS/actions/runs/46525123840
+Commit: https://github.com/ReEDS-Model/ReEDS/commit/71762d95ec26acb9597f9e62958ca02682209d56
+"""
 
 import polars as pl
 import pytest
 
 
 @pytest.fixture
-def reeds_71762d95_load_profiles() -> pl.DataFrame:
+def current_reeds_load_profiles() -> pl.DataFrame:
     """Return two decoded hourly load rows."""
     return pl.DataFrame(
         [

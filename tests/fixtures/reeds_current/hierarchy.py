@@ -1,11 +1,15 @@
-"""Hierarchy sample from ReEDS run 71762d95."""
+"""Hierarchy sample from ReEDS commit 71762d95.
+
+Run: https://github.com/ReEDS-Model/ReEDS/actions/runs/46525123840
+Commit: https://github.com/ReEDS-Model/ReEDS/commit/71762d95ec26acb9597f9e62958ca02682209d56
+"""
 
 import polars as pl
 import pytest
 
 
 @pytest.fixture
-def reeds_71762d95_hierarchy() -> pl.DataFrame:
+def current_reeds_hierarchy() -> pl.DataFrame:
     """Return the CA_LA hierarchy row."""
     return pl.DataFrame(
         [

@@ -85,8 +85,8 @@ markers = [
     "slow: Slow tests (>1s)",
     "smoke: Quick smoke tests for basic functionality",
     "polars: Tests exercising Polars-backed table decoding or processing",
-    "compat: Tests for existing support of historical ReEDS input formats",
-    "reeds_version(commit): ReEDS source commit for a test",
+    "compat: Tests for existing support of alternate input layouts",
+    "reeds_version(commit): ReEDS source commit for a test sample",
 ]
 
 [tool.ruff]

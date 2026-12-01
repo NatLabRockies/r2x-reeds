@@ -118,12 +118,12 @@ def test_load_profiles_exposes_one_solve_year_column(data_store, reeds_config) -
 
 @pytest.mark.reeds_version(commit="71762d95")
 def test_load_profiles_reads_numbered_hdf5_indexes(
-    tmp_path: Path, reeds_71762d95_load_profiles: pl.DataFrame
+    tmp_path: Path, current_reeds_load_profiles: pl.DataFrame
 ) -> None:
     """Read ReEDS HDF5 files with numbered year and datetime indexes."""
     inputs = tmp_path / "inputs_case"
     inputs.mkdir()
-    sample = reeds_71762d95_load_profiles
+    sample = current_reeds_load_profiles
     with h5py.File(inputs / "load.h5", "w") as handle:
         handle.create_dataset("columns", data=np.asarray(["CA_LA"], dtype="S8"))
         handle.create_dataset("data", data=sample.select("CA_LA").to_numpy().astype(np.float32))
@@ -143,11 +143,10 @@ def test_load_profiles_reads_numbered_hdf5_indexes(
 
 
 @pytest.mark.compat
-def test_load_profiles_reads_named_year_index(reeds_run_path: Path, tmp_path: Path) -> None:
-    """Older load HDF5 files store the solve-year index as index_year."""
-    run_path = tmp_path / "reeds_run"
-    shutil.copytree(reeds_run_path, run_path)
-    inputs_case = run_path / "inputs_case"
+def test_load_profiles_reads_named_year_index(tmp_path: Path) -> None:
+    """Read the existing synthetic named-index layout of unknown provenance."""
+    inputs_case = tmp_path / "inputs_case"
+    inputs_case.mkdir()
     string_dtype = h5py.string_dtype(encoding="utf-8")
     with h5py.File(inputs_case / "load.h5", mode="w") as h5_file:
         h5_file.create_dataset("columns", data=np.asarray(["p1"], dtype=string_dtype))
@@ -159,7 +158,7 @@ def test_load_profiles_reads_named_year_index(reeds_run_path: Path, tmp_path: Pa
             data=np.asarray(["2012-01-01T00:00:00", "2012-01-01T01:00:00"], dtype=string_dtype),
         )
 
-    store = current_data_store(run_path)
+    store = current_data_store(tmp_path)
     load_profiles = read_source_frame(
         store,
         "load_profiles",

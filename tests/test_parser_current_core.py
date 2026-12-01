@@ -1524,16 +1524,16 @@ def test_public_parser_builds_peak_and_profile_from_same_load_source(
 
 @pytest.mark.reeds_version(commit="71762d95")
 @pytest.mark.parametrize("load_region", ["CA_LA", "Ca_La", "ca_la"], ids=["uppercase", "mixed", "lowercase"])
-def test_versioned_reeds_loads_match_hierarchy_and_preserve_profile(
-    reeds_71762d95_hierarchy: pl.DataFrame,
-    reeds_71762d95_load_profiles: pl.DataFrame,
+def test_current_reeds_loads_match_hierarchy_and_preserve_profile(
+    current_reeds_hierarchy: pl.DataFrame,
+    current_reeds_load_profiles: pl.DataFrame,
     load_region: str,
 ) -> None:
     config = ReEDSConfig(solve_year=2030, weather_year=2012, scenario="github_Pacific")
     store = DataStore()
     store.load_file_mapping(config.fmap_path)
-    hierarchy = reeds_71762d95_hierarchy
-    load_profiles = reeds_71762d95_load_profiles.rename({"CA_LA": load_region})
+    hierarchy = current_reeds_hierarchy
+    load_profiles = current_reeds_load_profiles.rename({"CA_LA": load_region})
     data_files = [
         DataFile(
             name="hierarchy",
@@ -1578,6 +1578,27 @@ def test_versioned_reeds_loads_match_hierarchy_and_preserve_profile(
     assert demand.max_active_power == pytest.approx(14061.46484375)
     profile = get_time_series(system, demand, name="max_active_power", solve_year=2030, weather_year=2012)
     np.testing.assert_array_equal(profile.data, [14061.46484375, 13551.966796875])
+
+
+@pytest.mark.reeds_version(commit="71762d95")
+def test_current_load_profiles_reject_case_collisions(current_reeds_load_profiles: pl.DataFrame) -> None:
+    config = ReEDSConfig(solve_year=2030, weather_year=2012)
+    store = DataStore()
+    store.load_file_mapping(config.fmap_path)
+    load_profiles = current_reeds_load_profiles.with_columns(pl.col("CA_LA").alias("ca_la"))
+    data_file = DataFile(
+        name="load_profiles",
+        inline_table=InlineTable.model_validate(
+            {
+                "schema": {"year": "int64", "datetime": "datetime", "CA_LA": "float64", "ca_la": "float64"},
+                "rows": load_profiles.to_dicts(),
+            }
+        ),
+        proc_spec=store["load_profiles"].proc_spec,
+    )
+
+    with pytest.raises(ReaderError, match="lowercase creates duplicate column names"):
+        DataReader().read_data_files([data_file], folder_path=store.folder)
 
 
 def test_public_parser_keeps_load_peaks_for_every_selected_solve_year(
@@ -1689,14 +1710,6 @@ def test_public_parser_rejects_load_profiles_without_region_columns(
             "Missing reference ReEDSRegion named 'p999'",
         ),
         (
-            [*(f"p{index}" for index in range(1, 12)), "P1"],
-            [
-                ["2032", "2012-01-01T00:00:00", *("1" for _ in range(12))],
-                ["2032", "2012-01-01T01:00:00", *("2" for _ in range(12))],
-            ],
-            "lowercase creates duplicate column names",
-        ),
-        (
             [*(f"p{index}" for index in range(1, 12))],
             [
                 ["2032", "2012-01-01T00:00:00", *("1" for _ in range(11))],
@@ -1705,7 +1718,7 @@ def test_public_parser_rejects_load_profiles_without_region_columns(
             "resolution does not match",
         ),
     ],
-    ids=["all-null-peak", "unknown-region", "case-collision", "irregular-axis"],
+    ids=["all-null-peak", "unknown-region", "irregular-axis"],
 )
 def test_public_parser_rejects_invalid_load_profile_rows(
     reeds_run_path: Path,
