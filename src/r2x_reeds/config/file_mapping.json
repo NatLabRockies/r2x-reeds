@@ -488,6 +488,9 @@
     "proc_spec": {
       "steps": [
         {
+          "op": "lowercase"
+        },
+        {
           "op": "with_columns",
           "columns": {
             "weather_year": {

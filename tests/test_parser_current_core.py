@@ -1519,6 +1519,49 @@ def test_public_parser_builds_peak_and_profile_from_same_load_source(
     assert metadata[0].features == {"solve_year": 2032, "weather_year": 2012}
 
 
+@pytest.mark.parametrize("load_region", ["CA_LA", "Ca_La", "ca_la"], ids=["uppercase", "mixed", "lowercase"])
+def test_public_parser_matches_load_regions_from_recent_reeds_run(
+    reeds_run_path: Path, tmp_path: Path, load_region: str
+) -> None:
+    # CA_LA and its 2030 loads are from ReEDS CI merge 71762d95ec26acb9597f9e62958ca02682209d56.
+    # The remaining inputs use the legacy Pacific fixture.
+    run_path = tmp_path / "run"
+    shutil.copytree(reeds_run_path, run_path)
+    inputs = run_path / "inputs_case"
+    with (inputs / "hierarchy.csv").open("a", encoding="utf-8") as hierarchy:
+        hierarchy.write("CA_LA,WECC_CA,CAISO,CAISO,Pacific,CA,western,USA,pacific,California,CAISO,CAISO\n")
+    (run_path / "outputs" / "cap_ivrt.csv").write_text(
+        "i,v,r,t,Value\ncan-imports,new1,p1,2030,1\n", encoding="utf-8"
+    )
+    regions = [*(f"p{index}" for index in range(1, 12)), load_region]
+    loads = np.asarray([[*([1.0] * 11), 14061.46484375], [*([2.0] * 11), 13551.966796875]], dtype=np.float32)
+    with h5py.File(inputs / "load.h5", "w") as handle:
+        handle.create_dataset("columns", data=np.asarray(regions, dtype="S8"))
+        handle.create_dataset("data", data=loads)
+        handle.create_dataset("index_0", data=np.asarray([2030, 2030]))
+        handle.create_dataset(
+            "index_1",
+            data=np.asarray(["2012-01-01T00:00:00-06:00", "2012-01-01T01:00:00-06:00"], dtype="S25"),
+        )
+        handle.create_dataset("index_names", data=np.asarray(["year", "datetime"], dtype="S10"))
+
+    config_path = copy_package_config(tmp_path)
+    configure_csv_sources(config_path)
+    config = ReEDSConfig(
+        solve_year=2030, weather_year=2012, excluded_techs=[], config_path_override=config_path
+    )
+    result = ReEDSParser.from_context(PluginContext(config=config, store=DataStore(path=run_path))).run()
+
+    assert result.system is not None
+    demand = result.system.get_component(ReEDSDemand, "ca_la_load_2030")
+    assert demand.region.name == "ca_la"
+    assert demand.max_active_power == pytest.approx(14061.46484375)
+    profile = get_time_series(
+        result.system, demand, name="max_active_power", solve_year=2030, weather_year=2012
+    )
+    np.testing.assert_array_equal(profile.data, [14061.46484375, 13551.966796875])
+
+
 def test_public_parser_keeps_load_peaks_for_every_selected_solve_year(
     reeds_run_path: Path, tmp_path: Path
 ) -> None:
@@ -1628,6 +1671,14 @@ def test_public_parser_rejects_load_profiles_without_region_columns(
             "Missing reference ReEDSRegion named 'p999'",
         ),
         (
+            [*(f"p{index}" for index in range(1, 12)), "P1"],
+            [
+                ["2032", "2012-01-01T00:00:00", *("1" for _ in range(12))],
+                ["2032", "2012-01-01T01:00:00", *("2" for _ in range(12))],
+            ],
+            "lowercase creates duplicate column names",
+        ),
+        (
             [*(f"p{index}" for index in range(1, 12))],
             [
                 ["2032", "2012-01-01T00:00:00", *("1" for _ in range(11))],
@@ -1636,7 +1687,7 @@ def test_public_parser_rejects_load_profiles_without_region_columns(
             "resolution does not match",
         ),
     ],
-    ids=["all-null-peak", "unknown-region", "irregular-axis"],
+    ids=["all-null-peak", "unknown-region", "case-collision", "irregular-axis"],
 )
 def test_public_parser_rejects_invalid_load_profile_rows(
     reeds_run_path: Path,
