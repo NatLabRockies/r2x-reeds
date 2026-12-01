@@ -1523,7 +1523,9 @@ def test_public_parser_builds_peak_and_profile_from_same_load_source(
 def test_public_parser_matches_load_regions_from_recent_reeds_run(
     reeds_run_path: Path, tmp_path: Path, load_region: str
 ) -> None:
-    # CA_LA and its 2030 loads are from ReEDS CI merge 71762d95ec26acb9597f9e62958ca02682209d56.
+    # CA_LA and its 2030 loads are from this ReEDS CI run:
+    # https://github.com/ReEDS-Model/ReEDS/actions/runs/46525123840
+    # Merge commit: https://github.com/ReEDS-Model/ReEDS/commit/71762d95ec26acb9597f9e62958ca02682209d56
     # The remaining inputs use the legacy Pacific fixture.
     run_path = tmp_path / "run"
     shutil.copytree(reeds_run_path, run_path)
