@@ -1524,13 +1524,15 @@ def test_public_parser_builds_peak_and_profile_from_same_load_source(
 
 @pytest.mark.parametrize("load_region", ["CA_LA", "Ca_La", "ca_la"], ids=["uppercase", "mixed", "lowercase"])
 def test_versioned_reeds_loads_match_hierarchy_and_preserve_profile(
-    versioned_reeds_inputs: dict[str, pl.DataFrame], load_region: str
+    reeds_71762d95_hierarchy: pl.DataFrame,
+    reeds_71762d95_load_profiles: pl.DataFrame,
+    load_region: str,
 ) -> None:
     config = ReEDSConfig(solve_year=2030, weather_year=2012, scenario="github_Pacific")
     store = DataStore()
     store.load_file_mapping(config.fmap_path)
-    hierarchy = versioned_reeds_inputs["hierarchy"]
-    load_profiles = versioned_reeds_inputs["load_profiles"].rename({"CA_LA": load_region})
+    hierarchy = reeds_71762d95_hierarchy
+    load_profiles = reeds_71762d95_load_profiles.rename({"CA_LA": load_region})
     data_files = [
         DataFile(
             name="hierarchy",

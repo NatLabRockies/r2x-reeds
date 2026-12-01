@@ -117,12 +117,12 @@ def test_load_profiles_exposes_one_solve_year_column(data_store, reeds_config) -
 
 
 def test_load_profiles_reads_named_hdf5_year_index(
-    tmp_path: Path, versioned_reeds_inputs: dict[str, pl.DataFrame]
+    tmp_path: Path, reeds_71762d95_load_profiles: pl.DataFrame
 ) -> None:
     """Read ReEDS HDF5 files whose solve-year index is stored as index_year."""
     inputs = tmp_path / "inputs_case"
     inputs.mkdir()
-    sample = versioned_reeds_inputs["load_profiles"]
+    sample = reeds_71762d95_load_profiles
     with h5py.File(inputs / "load.h5", "w") as handle:
         handle.create_dataset("columns", data=np.asarray(["CA_LA"], dtype="S8"))
         handle.create_dataset("data", data=sample.select("CA_LA").to_numpy().astype(np.float32))
