@@ -193,8 +193,10 @@ produce assembled outputs such as `generator_rows` or `load_peaks`.
 This JSON list declares ordered, named table operations after input decoding.
 Joins, reshaping, grouping, and sorting stay in the mapping; `parser_rules.json`
 only maps resulting columns to model fields.
-For the dynamic load headers, omitting `unpivot.columns` selects each source
-column outside `index` and uses its exact native header as the region label:
+The `load_profiles` mapping lowercases region column names to match the
+normalized hierarchy IDs. Region columns that collide after lowercasing are
+rejected. For dynamic load headers, omitting `unpivot.columns` selects each
+source column outside `index` and uses its normalized header as the region label:
 
 ```json
 {
