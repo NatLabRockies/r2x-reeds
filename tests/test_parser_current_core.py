@@ -1552,7 +1552,7 @@ def test_versioned_reeds_loads_match_hierarchy_and_preserve_profile(
             proc_spec=store["load_profiles"].proc_spec,
         ),
     ]
-    sources = DataReader().read_data_files(data_files, folder_path=store.folder)
+    sources = dict(DataReader().read_data_files(data_files, folder_path=store.folder))
     backend = PolarsTabularBackend()
     sources["requested_solve_year_rows"] = TabularSource(pl.DataFrame({"solve_year": [2030]}).lazy(), backend)
     sources["requested_solve_weather_year_rows"] = TabularSource(
