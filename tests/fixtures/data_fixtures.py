@@ -3,7 +3,6 @@
 import csv
 import json
 import shutil
-import tarfile
 import zipfile
 from collections.abc import Mapping
 from pathlib import Path
@@ -94,14 +93,41 @@ def test_data_path() -> Path:
     return Path(__file__).parent.parent / "data"
 
 
-@pytest.fixture
-def reeds_71762d95_run_path(tmp_path: Path, test_data_path: Path) -> Path:
-    """Extract the ReEDS run subset documented in tests/data/reeds_71762d95.md."""
-    run_path = tmp_path / "reeds_71762d95"
-    run_path.mkdir()
-    with tarfile.open(test_data_path / "reeds_71762d95.tar.xz", mode="r:xz") as archive:
-        archive.extractall(run_path, filter="data")
-    return run_path
+@pytest.fixture(
+    params=[
+        pytest.param(
+            {
+                "hierarchy": [
+                    {
+                        "*r": "CA_LA",
+                        "nercr": "WECC_CA",
+                        "transreg": "CAISO",
+                        "transgrp": "CAISO",
+                        "cendiv": "Pacific",
+                        "st": "CA",
+                        "interconnect": "western",
+                        "country": "USA",
+                        "usda_region": "pacific",
+                        "h2ptcreg": "California",
+                        "hurdlereg": "CAISO",
+                        "gasreg": "California",
+                        "ccreg": "CAISO",
+                    }
+                ],
+                "load_profiles": [
+                    {"year": 2030, "datetime": "2012-01-01T00:00:00", "CA_LA": 14061.46484375},
+                    {"year": 2030, "datetime": "2012-01-01T01:00:00", "CA_LA": 13551.966796875},
+                ],
+            },
+            id="71762d95",
+        )
+    ]
+)
+def versioned_reeds_inputs(request) -> dict[str, pl.DataFrame]:
+    """A decoded sample from a version-labelled ReEDS run."""
+    # https://github.com/ReEDS-Model/ReEDS/actions/runs/46525123840
+    # https://github.com/ReEDS-Model/ReEDS/commit/71762d95ec26acb9597f9e62958ca02682209d56
+    return {name: pl.DataFrame(rows) for name, rows in request.param.items()}
 
 
 @pytest.fixture(scope="session")

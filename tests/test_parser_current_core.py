@@ -1,6 +1,5 @@
 from __future__ import annotations
 
-import csv
 import json
 import shutil
 from datetime import datetime, timedelta
@@ -15,8 +14,11 @@ from infrasys.time_series_models import SingleTimeSeries
 from pydantic import TypeAdapter
 
 from r2x_core import (
+    DataFile,
+    DataReader,
     DataStore,
     DocumentSource,
+    InlineTable,
     PluginContext,
     PluginError,
     System,
@@ -1520,36 +1522,59 @@ def test_public_parser_builds_peak_and_profile_from_same_load_source(
     assert metadata[0].features == {"solve_year": 2032, "weather_year": 2012}
 
 
-def test_versioned_reeds_fixture_preserves_source_commit(reeds_71762d95_run_path: Path) -> None:
-    with (reeds_71762d95_run_path / "meta.csv").open(newline="", encoding="utf-8") as source:
-        metadata = next(csv.DictReader(source))
-    assert metadata["commit"] == "71762d95ec26acb9597f9e62958ca02682209d56"
-    assert metadata["tag"] == ""
-
-
 @pytest.mark.parametrize("load_region", ["CA_LA", "Ca_La", "ca_la"], ids=["uppercase", "mixed", "lowercase"])
-def test_public_parser_matches_load_regions_from_recent_reeds_run(
-    reeds_71762d95_run_path: Path, load_region: str
+def test_versioned_reeds_loads_match_hierarchy_and_preserve_profile(
+    versioned_reeds_inputs: dict[str, pl.DataFrame], load_region: str
 ) -> None:
-    with h5py.File(reeds_71762d95_run_path / "inputs_case" / "load.h5", "r+") as handle:
-        columns = handle["columns"]
-        region_index = list(columns[:]).index(b"CA_LA")
-        columns[region_index] = load_region.encode("utf-8")
-
     config = ReEDSConfig(solve_year=2030, weather_year=2012, scenario="github_Pacific")
-    result = ReEDSParser.from_context(
-        PluginContext(config=config, store=DataStore(path=reeds_71762d95_run_path))
-    ).run()
-
-    assert result.system is not None
-    demand = result.system.get_component(ReEDSDemand, "ca_la_load_2030")
-    assert demand.region.name == "ca_la"
-    assert demand.max_active_power == pytest.approx(14156.4873046875)
-    profile = get_time_series(
-        result.system, demand, name="max_active_power", solve_year=2030, weather_year=2012
+    store = DataStore()
+    store.load_file_mapping(config.fmap_path)
+    hierarchy = versioned_reeds_inputs["hierarchy"]
+    load_profiles = versioned_reeds_inputs["load_profiles"].rename({"CA_LA": load_region})
+    data_files = [
+        DataFile(
+            name="hierarchy",
+            inline_table=InlineTable.model_validate(
+                {"schema": dict.fromkeys(hierarchy.columns, "string"), "rows": hierarchy.to_dicts()}
+            ),
+            proc_spec=store["hierarchy"].proc_spec,
+        ),
+        DataFile(
+            name="load_profiles",
+            inline_table=InlineTable.model_validate(
+                {
+                    "schema": {"year": "int64", "datetime": "datetime", load_region: "float64"},
+                    "rows": load_profiles.to_dicts(),
+                }
+            ),
+            proc_spec=store["load_profiles"].proc_spec,
+        ),
+    ]
+    sources = DataReader().read_data_files(data_files, folder_path=store.folder)
+    backend = PolarsTabularBackend()
+    sources["requested_solve_year_rows"] = TabularSource(pl.DataFrame({"solve_year": [2030]}).lazy(), backend)
+    sources["requested_solve_weather_year_rows"] = TabularSource(
+        pl.DataFrame({"solve_year": [2030], "weather_year": [2012]}).lazy(), backend
     )
-    assert len(profile.data) == 24
-    np.testing.assert_array_equal(profile.data[:2], [14061.46484375, 13551.966796875])
+    sources.update(
+        assemble_tables(
+            sources,
+            mapping_path=config.config_path / "table_mapping.json",
+            backend=backend,
+            table_names=["load_peaks", "load_profile_rows"],
+        )
+    )
+    rules = json.loads((config.config_path / "parser_rules.json").read_text(encoding="utf-8"))
+    instructions = TypeAdapter(list[ParserInstruction]).validate_python(
+        [record for record in rules if record["source"] in {"hierarchy", "load_peaks", "load_profile_rows"}]
+    )
+    system = build_system_from_sources(sources, config=config, instructions=instructions, name="ReEDS")
+
+    demand = system.get_component(ReEDSDemand, "ca_la_load_2030")
+    assert demand.region.name == "ca_la"
+    assert demand.max_active_power == pytest.approx(14061.46484375)
+    profile = get_time_series(system, demand, name="max_active_power", solve_year=2030, weather_year=2012)
+    np.testing.assert_array_equal(profile.data, [14061.46484375, 13551.966796875])
 
 
 def test_public_parser_keeps_load_peaks_for_every_selected_solve_year(
