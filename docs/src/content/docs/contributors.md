@@ -46,3 +46,23 @@ production output to check links and Pagefind search. See
 [docs/README.md](https://github.com/NatLabRockies/r2x-reeds/blob/main/docs/README.md).
 Keep release notes in `CHANGELOG.md`, link to actual source revisions and avoid
 manufacturing versioned site archives. Update examples when public contracts change.
+
+## ReEDS input-format tests
+
+`tests/fixtures/reeds_current/` provides small, independent input samples. Each
+sample records its source run and ReEDS commit. When a format changes, update
+only the affected current sample. To test a supported older format, retain the
+changed input and reuse unchanged samples rather than copying a full run.
+
+The `reeds_version(commit=...)` marker records a sample's source commit. It
+neither selects fixtures nor establishes compatibility with an entire ReEDS
+revision. The `compat` marker identifies explicitly marked compatibility cases.
+The marked named-index case is synthetic and has no recorded ReEDS version;
+other existing historical tests are not yet marked.
+
+Run the marked cases separately:
+
+```bash
+uv run pytest --no-cov -m "reeds_version(commit='71762d95')"
+uv run pytest --no-cov -m compat
+```

@@ -14,8 +14,11 @@ from infrasys.time_series_models import SingleTimeSeries
 from pydantic import TypeAdapter
 
 from r2x_core import (
+    DataFile,
+    DataReader,
     DataStore,
     DocumentSource,
+    InlineTable,
     PluginContext,
     PluginError,
     System,
@@ -1517,6 +1520,85 @@ def test_public_parser_builds_peak_and_profile_from_same_load_source(
     metadata = result.system.list_time_series_metadata(demand, name="max_active_power")
     assert len(metadata) == 1
     assert metadata[0].features == {"solve_year": 2032, "weather_year": 2012}
+
+
+@pytest.mark.reeds_version(commit="71762d95")
+@pytest.mark.parametrize("load_region", ["CA_LA", "Ca_La", "ca_la"], ids=["uppercase", "mixed", "lowercase"])
+def test_current_reeds_loads_match_hierarchy_and_preserve_profile(
+    current_reeds_hierarchy: pl.DataFrame,
+    current_reeds_load_profiles: pl.DataFrame,
+    load_region: str,
+) -> None:
+    config = ReEDSConfig(solve_year=2030, weather_year=2012, scenario="github_Pacific")
+    store = DataStore()
+    store.load_file_mapping(config.fmap_path)
+    hierarchy = current_reeds_hierarchy
+    load_profiles = current_reeds_load_profiles.rename({"CA_LA": load_region})
+    data_files = [
+        DataFile(
+            name="hierarchy",
+            inline_table=InlineTable.model_validate(
+                {"schema": dict.fromkeys(hierarchy.columns, "string"), "rows": hierarchy.to_dicts()}
+            ),
+            proc_spec=store["hierarchy"].proc_spec,
+        ),
+        DataFile(
+            name="load_profiles",
+            inline_table=InlineTable.model_validate(
+                {
+                    "schema": {"year": "int64", "datetime": "datetime", load_region: "float64"},
+                    "rows": load_profiles.to_dicts(),
+                }
+            ),
+            proc_spec=store["load_profiles"].proc_spec,
+        ),
+    ]
+    sources = dict(DataReader().read_data_files(data_files, folder_path=store.folder))
+    backend = PolarsTabularBackend()
+    sources["requested_solve_year_rows"] = TabularSource(pl.DataFrame({"solve_year": [2030]}).lazy(), backend)
+    sources["requested_solve_weather_year_rows"] = TabularSource(
+        pl.DataFrame({"solve_year": [2030], "weather_year": [2012]}).lazy(), backend
+    )
+    sources.update(
+        assemble_tables(
+            sources,
+            mapping_path=config.config_path / "table_mapping.json",
+            backend=backend,
+            table_names=["load_peaks", "load_profile_rows"],
+        )
+    )
+    rules = json.loads((config.config_path / "parser_rules.json").read_text(encoding="utf-8"))
+    instructions = TypeAdapter(list[ParserInstruction]).validate_python(
+        [record for record in rules if record["source"] in {"hierarchy", "load_peaks", "load_profile_rows"}]
+    )
+    system = build_system_from_sources(sources, config=config, instructions=instructions, name="ReEDS")
+
+    demand = system.get_component(ReEDSDemand, "ca_la_load_2030")
+    assert demand.region.name == "ca_la"
+    assert demand.max_active_power == pytest.approx(14061.46484375)
+    profile = get_time_series(system, demand, name="max_active_power", solve_year=2030, weather_year=2012)
+    np.testing.assert_array_equal(profile.data, [14061.46484375, 13551.966796875])
+
+
+@pytest.mark.reeds_version(commit="71762d95")
+def test_current_load_profiles_reject_case_collisions(current_reeds_load_profiles: pl.DataFrame) -> None:
+    config = ReEDSConfig(solve_year=2030, weather_year=2012)
+    store = DataStore()
+    store.load_file_mapping(config.fmap_path)
+    load_profiles = current_reeds_load_profiles.with_columns(pl.col("CA_LA").alias("ca_la"))
+    data_file = DataFile(
+        name="load_profiles",
+        inline_table=InlineTable.model_validate(
+            {
+                "schema": {"year": "int64", "datetime": "datetime", "CA_LA": "float64", "ca_la": "float64"},
+                "rows": load_profiles.to_dicts(),
+            }
+        ),
+        proc_spec=store["load_profiles"].proc_spec,
+    )
+
+    with pytest.raises(ReaderError, match="lowercase creates duplicate column names"):
+        DataReader().read_data_files([data_file], folder_path=store.folder)
 
 
 def test_public_parser_keeps_load_peaks_for_every_selected_solve_year(
