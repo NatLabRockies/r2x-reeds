@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.10.1](https://github.com/NatLabRockies/r2x-reeds/compare/v0.10.0...v0.10.1) (2026-12-01)
+
+
+### 🐛 Bug Fixes
+
+* normalize load region identifiers ([#142](https://github.com/NatLabRockies/r2x-reeds/issues/142)) ([451de9d](https://github.com/NatLabRockies/r2x-reeds/commit/451de9d38687a3df69894cc322b9cce2d0e9f138))
+
 ## [0.10.0](https://github.com/NatLabRockies/r2x-reeds/compare/v0.9.3...v0.10.0) (2026-11-26)
 
 
