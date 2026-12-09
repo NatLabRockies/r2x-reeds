@@ -3146,10 +3146,43 @@
     }
   },
   {
-    "name": "renewable_profile_owner_rows",
+    "name": "renewable_profile_keys",
     "source": "renewable_profiles",
     "operations": [
-      {"operation": "join", "source": "generator_emission_owner_rows", "how": "inner", "on": ["technology", "region"], "columns": ["capacity", "category", "owner_name", "owner_type", "solve_year"]},
+      {"operation": "casefold", "column": "technology", "output": "technology_key"},
+      {"operation": "casefold", "column": "region", "output": "region_key"}
+    ],
+    "columns": {
+      "capacity_factor": "capacity_factor",
+      "datetime": "datetime",
+      "region_key": "region_key",
+      "technology_key": "technology_key"
+    }
+  },
+  {
+    "name": "renewable_profile_owner_keys",
+    "source": "generator_emission_owner_rows",
+    "operations": [
+      {"operation": "casefold", "column": "technology", "output": "technology_key"},
+      {"operation": "casefold", "column": "region", "output": "region_key"}
+    ],
+    "columns": {
+      "capacity": "capacity",
+      "category": "category",
+      "owner_name": "owner_name",
+      "owner_type": "owner_type",
+      "region": "region",
+      "region_key": "region_key",
+      "solve_year": "solve_year",
+      "technology": "technology",
+      "technology_key": "technology_key"
+    }
+  },
+  {
+    "name": "renewable_profile_owner_rows",
+    "source": "renewable_profile_keys",
+    "operations": [
+      {"operation": "join", "source": "renewable_profile_owner_keys", "how": "inner", "on": ["technology_key", "region_key"], "columns": ["capacity", "category", "owner_name", "owner_type", "region", "solve_year", "technology"]},
       {"operation": "multiply", "columns": ["capacity_factor", "capacity"], "output": "value"}
     ],
     "columns": {
