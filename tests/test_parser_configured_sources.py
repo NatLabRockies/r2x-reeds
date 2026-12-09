@@ -668,6 +668,50 @@ def test_renewable_profile_keeps_sparse_timestamp_at_year_end(tmp_path: Path) ->
     ]
 
 
+def test_renewable_profile_keys_keep_owner_labels_and_all_matching_owners(tmp_path: Path) -> None:
+    config_path = ReEDSConfig.package_config_path()
+    records = load_records(config_path / "table_mapping.json")
+    names = {"renewable_profile_keys", "renewable_profile_owner_keys", "renewable_profile_owner_rows"}
+    mapping_path = tmp_path / "renewable-table-mapping.json"
+    write_records(mapping_path, [record for record in records if record["name"] in names])
+    backend = PolarsTabularBackend()
+    profiles = pl.DataFrame(
+        {
+            "technology": ["WIND-OFS_1"],
+            "region": ["OaA"],
+            "datetime": [datetime(2012, 1, 1)],
+            "capacity_factor": [0.5],
+        }
+    )
+    owners = pl.DataFrame(
+        {
+            "technology": ["Wind-ofs_1", "wind-ofs_1", "wind-ofs_1"],
+            "region": ["Oaa", "oaa", "oaa"],
+            "owner_name": ["first", "second", "third"],
+            "owner_type": ["ReEDSVariableGenerator"] * 3,
+            "category": ["wind"] * 3,
+            "solve_year": [2030, 2030, 2035],
+            "capacity": [100.0, 20.0, 40.0],
+        }
+    )
+    tables = assemble_tables(
+        {
+            "renewable_profiles": TabularSource(profiles.lazy(), backend),
+            "generator_emission_owner_rows": TabularSource(owners.lazy(), backend),
+        },
+        mapping_path=mapping_path,
+        backend=backend,
+    )
+    rows = list(tables["renewable_profile_owner_rows"].iter_rows())
+    assert [
+        (row["owner_name"], row["technology"], row["region"], row["solve_year"], row["value"]) for row in rows
+    ] == [
+        ("first", "Wind-ofs_1", "Oaa", 2030, 50.0),
+        ("second", "wind-ofs_1", "oaa", 2030, 10.0),
+        ("third", "wind-ofs_1", "oaa", 2035, 20.0),
+    ]
+
+
 def test_fom_cost_table_filters_native_rows_for_all_requested_years(tmp_path: Path) -> None:
     """Select FOM values from native rows with generic table mapping operations."""
     config_path = ReEDSConfig.package_config_path()

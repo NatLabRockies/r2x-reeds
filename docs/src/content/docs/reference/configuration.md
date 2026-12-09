@@ -230,7 +230,12 @@ source column outside `index` and uses its normalized header as the region label
 The load mapping derives `load_peaks` with a max over each region and solve
 year, and retains one sorted `load_profile_rows` table for time-series
 construction. The `load_owner_names` table constructs `owner_name` from the
-region and solve year. Copy the complete package configuration
+region and solve year. Renewable profile headers in `recf.h5` are matched to
+generator technology and region using case-folded keys, while retaining the
+generator's original labels. Headers that resolve to the same keys are
+rejected, including when their weather year is not selected.
+
+Copy the complete package configuration
 before changing mappings so every referenced source and output instruction is
 present.
 

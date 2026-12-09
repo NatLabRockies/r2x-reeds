@@ -514,8 +514,9 @@ def test_public_parser_handles_empty_reserve_product_configuration(
     assert list(system.get_components(ReEDSReserve)) == []
 
 
+@pytest.mark.parametrize("wind_header", ["wind-ons_1|p1", "WIND-ONS_1|P1"], ids=["exact", "mixed"])
 def test_public_parser_keeps_solve_year_generator_states_and_profiles_separate(
-    reeds_run_path: Path, tmp_path: Path
+    reeds_run_path: Path, tmp_path: Path, wind_header: str
 ) -> None:
     run_path = tmp_path / "run"
     shutil.copytree(reeds_run_path, run_path)
@@ -586,7 +587,7 @@ def test_public_parser_keeps_solve_year_generator_states_and_profiles_separate(
     )
 
     with h5py.File(inputs / "recf.h5", "w") as handle:
-        handle.create_dataset("columns", data=np.asarray(["upv_1|p1", "wind-ons_1|p1"], dtype="S32"))
+        handle.create_dataset("columns", data=np.asarray(["upv_1|p1", wind_header], dtype="S32"))
         handle.create_dataset("data", data=np.asarray([[0.0, 0.25], [0.5, 0.5]], dtype=np.float32))
         handle.create_dataset(
             "index_0",
