@@ -61,6 +61,28 @@ POST_ASSEMBLY_VALIDATION_RECORDS = frozenset(
 )
 
 
+def _validate_renewable_profile_keys(sources: Mapping[str, DecodedSource]) -> None:
+    """Reject profile headers that resolve to the same technology and region."""
+    source = sources.get("renewable_profiles_wide")
+    if source is None:
+        return
+    if not isinstance(source, TabularSource):
+        raise TypeError("Renewable profiles must be a tabular source")
+    if source.availability is SourceAvailability.ABSENT:
+        return
+    headers: dict[tuple[str, str], str] = {}
+    for header in source.fields():
+        parts = header.split("|")
+        if len(parts) < 2:
+            continue
+        key = (parts[0].casefold(), parts[1].casefold())
+        if key in headers:
+            raise ValueError(
+                f"renewable profile headers {headers[key]!r} and {header!r} collide after casefolding"
+            )
+        headers[key] = header
+
+
 class ReEDSParser(Plugin[ReEDSConfig]):
     """Build a ReEDS ``System`` from a configured run directory.
 
@@ -270,6 +292,7 @@ class ReEDSParser(Plugin[ReEDSConfig]):
             return Err(error)
 
         try:
+            _validate_renewable_profile_keys(sources)
             sources = self._prepare_generator_input_policies(sources)
         except (TypeError, ValueError, pl.exceptions.PolarsError) as error:
             return Err(error)
