@@ -194,7 +194,9 @@ This JSON list declares ordered, named table operations after input decoding.
 Joins, reshaping, grouping, and sorting stay in the mapping; `parser_rules.json`
 only maps resulting columns to model fields.
 For the dynamic load headers, omitting `unpivot.columns` selects each source
-column outside `index` and uses its exact native header as the region label:
+column outside `index` and uses its processed header as the region label. The
+load-profile reader lowercases headers to match hierarchy regions and rejects
+headers that collide after lowercasing:
 
 ```json
 {
