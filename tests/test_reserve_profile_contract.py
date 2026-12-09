@@ -48,6 +48,86 @@ def write_hourly_profile_file(
 
 
 @pytest.mark.parametrize(
+    "wind_header",
+    ["wind-ofs_1|p1", "wind-ofs_1|P1", "WIND-OFS_1|P1"],
+    ids=["exact", "region-case", "technology-and-region-case"],
+)
+def test_offshore_wind_profiles_and_reserves_match_case_insensitively(
+    reeds_run_path: Path, tmp_path: Path, wind_header: str
+) -> None:
+    run_path = tmp_path / "run"
+    shutil.copytree(reeds_run_path, run_path)
+    inputs = run_path / "inputs_case"
+    hierarchy_path = inputs / "hierarchy.csv"
+    pl.read_csv(hierarchy_path).with_columns(
+        pl.when(pl.col("*r") == "p1").then(pl.lit("controlled")).otherwise(pl.lit("rest")).alias("transreg")
+    ).write_csv(hierarchy_path)
+    (run_path / "outputs" / "cap_ivrt.csv").write_text(
+        "i,v,r,t,Value\nwind-ofs_1,new1,p1,2032,100\n", encoding="utf-8"
+    )
+    with h5py.File(inputs / "load.h5", "r") as handle:
+        load_columns = [value.decode() for value in handle["columns"][:]]
+    write_hourly_profile_file(
+        inputs / "load.h5",
+        columns=load_columns,
+        values=np.full((2, len(load_columns)), 10.0),
+        solve_year=2032,
+    )
+    write_hourly_profile_file(
+        inputs / "recf.h5",
+        columns=[wind_header],
+        values=np.asarray([[0.5], [0.25]]),
+    )
+    config = ReEDSConfig(solve_year=2032, weather_year=2012, case_name="wind-case-test")
+    result = ReEDSParser.from_context(PluginContext(config=config, store=current_data_store(run_path))).run()
+
+    assert result.system is not None
+    system = result.system
+    wind = next(
+        generator
+        for generator in system.get_components(ReEDSGenerator)
+        if generator.technology == "wind-ofs_1"
+    )
+    np.testing.assert_allclose(system.get_time_series(wind, name="max_active_power").data, [50.0, 25.0])
+    region = wind.region.transmission_region
+    for reserve_type, expected in {
+        "SPINNING": [0.3, 0.3],
+        "FLEXIBILITY": [5.0, 2.5],
+        "REGULATION": [2.6, 1.35],
+    }.items():
+        reserve = system.get_component(ReEDSReserve, f"{region}_{reserve_type}")
+        requirement = system.get_time_series(reserve, name="requirement").data
+        np.testing.assert_allclose(requirement[:2], expected)
+        np.testing.assert_allclose(requirement[2:], 0.0)
+
+
+@pytest.mark.parametrize(
+    "headers",
+    [
+        ["wind-ofs_1|p1", "WIND-OFS_1|P1"],
+        ["wind-ß|p1", "wind-ss|p1"],
+    ],
+    ids=["ascii", "unicode-casefold"],
+)
+def test_renewable_profile_key_collisions_are_rejected(
+    reeds_run_path: Path, tmp_path: Path, headers: list[str]
+) -> None:
+    run_path = tmp_path / "run"
+    shutil.copytree(reeds_run_path, run_path)
+    with h5py.File(run_path / "inputs_case" / "recf.h5", "w") as handle:
+        string_dtype = h5py.string_dtype(encoding="utf-8")
+        handle.create_dataset("columns", data=np.asarray(headers, dtype=string_dtype))
+        handle.create_dataset("data", data=np.asarray([[0.5, 0.5]]))
+        handle.create_dataset("index_0", data=np.asarray(["2013-01-01T00:00:00"], dtype="S19"))
+        handle.create_dataset("index_names", data=np.asarray(["datetime"], dtype="S8"))
+
+    config = ReEDSConfig(solve_year=2032, weather_year=2012, case_name="wind-collision-test")
+    with pytest.raises(PluginError, match=r"renewable profile.*collid") as error:
+        ReEDSParser.from_context(PluginContext(config=config, store=current_data_store(run_path))).run()
+    assert all(header in str(error.value) for header in headers)
+
+
+@pytest.mark.parametrize(
     ("exclude_solar", "profile_hours", "load_hours", "unprofiled_solar_capacity", "source_policy"),
     [
         (False, 8760, 8760, 0, "default"),
