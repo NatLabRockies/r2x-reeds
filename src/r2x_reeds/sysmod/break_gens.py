@@ -229,10 +229,10 @@ def _create_split_generator(
         logger.trace("Component {} has supplemental attribute {}. Copying.", original.label, attribute.label)
         system.add_supplemental_attribute(component, attribute)
 
-    if system.has_time_series(original):
-        logger.trace("Component {} has time series attached. Copying.", original.label)
-        ts = system.get_time_series(original)
-        system.add_time_series(ts, component)
+    for key in system.list_time_series_keys(original):
+        logger.trace("Copying time series {} from component {}.", key.name, original.label)
+        ts = system.get_time_series_by_key(original, key)
+        system.add_time_series(ts, component, **key.features)
 
     return component
 

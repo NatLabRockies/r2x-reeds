@@ -130,6 +130,41 @@ def test_break_generators_splits_and_preserves_data(system_with_region) -> None:
         assert attrs[0].rate == pytest.approx(1.0)
 
 
+def test_break_generators_preserves_multiple_time_series_and_features(system_with_region) -> None:
+    system, region = system_with_region
+    original = ReEDSGenerator(name="gen", region=region, technology="hyded", capacity=120.0, category="hyded")
+    system.add_component(original)
+    series_specs = [
+        ("max_active_power", 2030, [1.0, 2.0]),
+        ("max_active_power", 2035, [3.0, 4.0]),
+        ("hydro_budget", 2035, [5.0, 6.0]),
+    ]
+    for name, solve_year, values in series_specs:
+        series = SingleTimeSeries.from_array(
+            data=values,
+            name=name,
+            initial_timestamp=datetime(2024, 1, 1),
+            resolution=timedelta(hours=1),
+        )
+        system.add_time_series(series, original, solve_year=solve_year, weather_year=2012)
+
+    _run_break(system, reference_units={"hyded": {"capacity_MW": 50}})
+
+    generators = list(system.get_components(ReEDSGenerator))
+    assert {gen.name for gen in generators} == {"gen_01", "gen_02", "gen_03"}
+    for gen in generators:
+        keys = system.list_time_series_keys(gen)
+        assert len(keys) == len(series_specs)
+        actual = {
+            (key.name, key.features["solve_year"]): (
+                key.features["weather_year"],
+                system.get_time_series_by_key(gen, key).data.tolist(),
+            )
+            for key in keys
+        }
+        assert actual == {(name, solve_year): (2012, values) for name, solve_year, values in series_specs}
+
+
 def test_break_generators_drops_small_remainder(system_with_region) -> None:
     """Test that generators below capacity_threshold are not split."""
     system, region = system_with_region
