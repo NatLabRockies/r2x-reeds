@@ -151,6 +151,10 @@ Module: `r2x_reeds.sysmod.break_gens`.
 
 Package fields: `reference_units`, `drop_capacity_threshold`, `skip_categories`, `break_category`, `include_regions`, `include_generators`, `include_technologies`.
 
+Split units receive regular `max_active_power` time series scaled by their share
+of the original capacity. Other regular `SingleTimeSeries` inputs are copied
+unchanged; dropping a remainder also drops its share of the power profile.
+
 [Source and defaults](https://github.com/NatLabRockies/r2x-reeds/blob/86db7099fd409cff64f96e51b09a32a010b13cf5/src/r2x_reeds/sysmod/break_gens.py).
 
 ### PCMDefaultsConfig

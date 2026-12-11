@@ -124,10 +124,89 @@ def test_break_generators_splits_and_preserves_data(system_with_region) -> None:
         assert gen.category == original.category
         assert gen.technology == original.technology
         assert system.has_time_series(gen)
-        assert system.get_time_series(gen).data.tolist() == [1.0, 2.0]
+        assert system.get_time_series(gen).data.tolist() == pytest.approx(
+            [gen.capacity / 120.0, 2.0 * gen.capacity / 120.0]
+        )
         attrs = system.get_supplemental_attributes_with_component(gen)
         assert len(attrs) == 1
         assert attrs[0].rate == pytest.approx(1.0)
+
+
+def test_break_generators_preserves_multiple_time_series_and_features(system_with_region) -> None:
+    system, region = system_with_region
+    original = ReEDSHydroGenerator(
+        name="gen", region=region, technology="hyded", capacity=142.0, category="hyded", is_dispatchable=True
+    )
+    system.add_component(original)
+    series_specs = [
+        ("max_active_power", 2030, [142.0, 71.0]),
+        ("max_active_power", 2035, [3.0, 4.0]),
+        ("hydro_budget", 2035, [5.0, 6.0]),
+    ]
+    for name, solve_year, values in series_specs:
+        series = SingleTimeSeries.from_array(
+            data=values,
+            name=name,
+            initial_timestamp=datetime(2024, 1, 1),
+            resolution=timedelta(hours=1),
+        )
+        system.add_time_series(series, original, solve_year=solve_year, weather_year=2012)
+
+    _run_break(system, reference_units={"hyded": {"capacity_MW": 50}})
+
+    generators = list(system.get_components(ReEDSGenerator))
+    assert {gen.name for gen in generators} == {"gen_01", "gen_02", "gen_03"}
+    assert sorted(gen.capacity for gen in generators) == [42.0, 50.0, 50.0]
+    for gen in generators:
+        keys = system.list_time_series_keys(gen)
+        assert len(keys) == len(series_specs)
+        actual = {
+            (key.name, key.features["solve_year"]): (
+                key.features["weather_year"],
+                system.get_time_series_by_key(gen, key).data.tolist(),
+            )
+            for key in keys
+        }
+        for name, solve_year, values in series_specs:
+            weather_year, actual_values = actual[name, solve_year]
+            assert weather_year == 2012
+            scale = gen.capacity / 142.0 if name == "max_active_power" else 1.0
+            assert actual_values == pytest.approx([value * scale for value in values])
+    for name, solve_year, values in series_specs[:2]:
+        total = sum(
+            system.get_time_series(gen, name=name, solve_year=solve_year, weather_year=2012).data
+            for gen in generators
+        )
+        assert total.tolist() == pytest.approx(values)
+
+
+def test_break_generators_scales_profile_without_changing_shared_source(system_with_region) -> None:
+    system, region = system_with_region
+    original = ReEDSGenerator(name="gen", region=region, technology="wind", capacity=100.0, category="wind")
+    other = ReEDSGenerator(name="other", region=region, technology="solar", capacity=100.0, category="solar")
+    system.add_component(original)
+    system.add_component(other)
+    series = SingleTimeSeries.from_array(
+        data=[100.0, 40.0],
+        name="max_active_power",
+        initial_timestamp=datetime(2024, 1, 1),
+        resolution=timedelta(hours=1),
+    )
+    system.add_time_series(series, original, solve_year=2030)
+    system.add_time_series(series, other, solve_year=2030)
+
+    _run_break(system, reference_units={"wind": {"capacity_MW": 50}})
+
+    shared = system.get_time_series_by_key(other, system.list_time_series_keys(other)[0])
+    assert shared.data.tolist() == [100.0, 40.0]
+    for name in ("gen_01", "gen_02"):
+        child = system.get_component(ReEDSGenerator, name)
+        key = system.list_time_series_keys(child)[0]
+        profile = system.get_time_series_by_key(child, key)
+        assert key.features == {"solve_year": 2030}
+        assert profile.data.tolist() == pytest.approx([50.0, 20.0])
+        assert profile.initial_timestamp == shared.initial_timestamp
+        assert profile.resolution == shared.resolution
 
 
 def test_break_generators_drops_small_remainder(system_with_region) -> None:
@@ -141,6 +220,13 @@ def test_break_generators_drops_small_remainder(system_with_region) -> None:
         category="wind",
     )
     system.add_component(generator)
+    series = SingleTimeSeries.from_array(
+        data=[101.0, 50.5],
+        name="max_active_power",
+        initial_timestamp=datetime(2024, 1, 1),
+        resolution=timedelta(hours=1),
+    )
+    system.add_time_series(series, generator)
     reference = {"wind": {"capacity_MW": 50}}
 
     _run_break(system, reference_units=reference)
@@ -148,6 +234,9 @@ def test_break_generators_drops_small_remainder(system_with_region) -> None:
     generators = list(system.get_components(ReEDSGenerator))
     assert {gen.name for gen in generators} == {"gen_01", "gen_02"}
     assert sorted(gen.capacity for gen in generators) == [50.0, 50.0]
+    assert sum(system.get_time_series(gen).data for gen in generators).tolist() == pytest.approx(
+        [100.0, 50.0]
+    )
 
 
 @pytest.mark.parametrize("hydro", [False, True], ids=["thermal", "hydro"])
