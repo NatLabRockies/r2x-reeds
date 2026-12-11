@@ -1,5 +1,18 @@
 # Changelog
 
+## [0.10.2](https://github.com/NatLabRockies/r2x-reeds/compare/v0.10.1...v0.10.2) (2026-12-11)
+
+
+### 🐛 Bug Fixes
+
+* identify gen retrieval correctly for multiple time-series generator ([#150](https://github.com/NatLabRockies/r2x-reeds/issues/150)) ([d034512](https://github.com/NatLabRockies/r2x-reeds/commit/d034512767bcd2b985c99a948c28504345335981))
+* resolve renewable profile matching across region casing ([#149](https://github.com/NatLabRockies/r2x-reeds/issues/149)) ([8b4917a](https://github.com/NatLabRockies/r2x-reeds/commit/8b4917a2abed233e3c474f796ed2ae3e14b6872e))
+
+
+### 🧪 Tests
+
+* add composable ReEDS input fixtures ([#144](https://github.com/NatLabRockies/r2x-reeds/issues/144)) ([0473f3d](https://github.com/NatLabRockies/r2x-reeds/commit/0473f3da36d8dbe2485e506efd47deb31ee840ce))
+
 ## [0.10.1](https://github.com/NatLabRockies/r2x-reeds/compare/v0.10.0...v0.10.1) (2026-12-01)
 
 
