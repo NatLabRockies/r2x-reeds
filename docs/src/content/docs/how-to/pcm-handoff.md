@@ -249,8 +249,11 @@ capacity conservation with that option enabled.
 
 `skip_categories`, `include_regions`, `include_generators` and
 `include_technologies` restrict eligible units. Multiple include filters use OR,
-not AND. This modifier mutates the system and copies relationships, time-series
-associations and operating fields to split units.
+not AND. This modifier mutates the system and copies relationships and operating
+fields to split units. Each child's regular `max_active_power` time series is
+scaled by its capacity divided by the original capacity; other regular
+`SingleTimeSeries` inputs are copied unchanged. Dropping a remainder also
+drops its share of the power profile.
 
 **Check:** record generator counts and total MW before/after, inspect selected
 unit capacities and startup coefficients, and account for discarded remainders.
