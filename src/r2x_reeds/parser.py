@@ -62,7 +62,7 @@ POST_ASSEMBLY_VALIDATION_RECORDS = frozenset(
 
 
 def _validate_renewable_profile_keys(sources: Mapping[str, DecodedSource]) -> None:
-    """Reject profile headers that resolve to the same technology and region."""
+    """Reject malformed or duplicate technology, class, and region profile keys."""
     source = sources.get("renewable_profiles_wide")
     if source is None:
         return
@@ -70,12 +70,16 @@ def _validate_renewable_profile_keys(sources: Mapping[str, DecodedSource]) -> No
         raise TypeError("Renewable profiles must be a tabular source")
     if source.availability is SourceAvailability.ABSENT:
         return
-    headers: dict[tuple[str, str], str] = {}
+    headers: dict[tuple[str, str, str], str] = {}
     for header in source.fields():
-        parts = header.split("|")
-        if len(parts) < 2:
+        if "|" not in header:
             continue
-        key = (parts[0].casefold(), parts[1].casefold())
+        parts = header.split("|")
+        if len(parts) != 3 or not all(parts):
+            raise ValueError(
+                f"renewable profile header {header!r} must contain technology, class, and region"
+            )
+        key = (parts[0].casefold(), parts[1].casefold(), parts[2].casefold())
         if key in headers:
             raise ValueError(
                 f"renewable profile headers {headers[key]!r} and {header!r} collide after casefolding"

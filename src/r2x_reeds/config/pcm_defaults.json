@@ -319,7 +319,7 @@
     "startup_cost": null
   },
   {
-    "name": "csp1_1",
+    "name": "csp1",
     "capacity_MW": 200.0,
     "forced_outage_rate": 0.013,
     "planned_outage_rate": 0.025,
@@ -330,7 +330,7 @@
     "startup_cost": null
   },
   {
-    "name": "csp1_10",
+    "name": "csp2",
     "capacity_MW": 200.0,
     "forced_outage_rate": 0.013,
     "planned_outage_rate": 0.025,
@@ -341,7 +341,7 @@
     "startup_cost": null
   },
   {
-    "name": "csp1_11",
+    "name": "csp3",
     "capacity_MW": 200.0,
     "forced_outage_rate": 0.013,
     "planned_outage_rate": 0.025,
@@ -352,7 +352,7 @@
     "startup_cost": null
   },
   {
-    "name": "csp1_12",
+    "name": "csp4",
     "capacity_MW": 200.0,
     "forced_outage_rate": 0.013,
     "planned_outage_rate": 0.025,
