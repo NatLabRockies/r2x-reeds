@@ -3,6 +3,7 @@
 import hashlib
 import shutil
 from pathlib import Path
+from typing import Literal
 
 import h5py
 import numpy as np
@@ -429,7 +430,7 @@ def test_legacy_run_parses_without_changing_files(reeds_run_path: Path, tmp_path
 @pytest.mark.reeds_version(commit="dfbc3a83")
 @pytest.mark.parametrize("capacity_mode", ["standard", "degraded"])
 def test_legacy_hdf5_run_preserves_class_costs_and_storage(
-    reeds_run_path: Path, test_data_path: Path, tmp_path: Path, capacity_mode: str
+    reeds_run_path: Path, test_data_path: Path, tmp_path: Path, capacity_mode: Literal["standard", "degraded"]
 ) -> None:
     from r2x_core import DataStore, PluginContext
     from r2x_reeds import ReEDSParser
