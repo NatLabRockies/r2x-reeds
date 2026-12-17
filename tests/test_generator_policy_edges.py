@@ -186,7 +186,7 @@ def test_thermal_heat_rate_fill_is_grouped_by_vintage_and_does_not_fill_renewabl
     assert sum(generator.capacity for generator in thermal.values()) == 350.0
     renewable = list(system.get_components(ReEDSVariableGenerator))
     assert len(renewable) == 1
-    assert renewable[0].technology == "upv_1"
+    assert (renewable[0].technology, renewable[0].resource_class) == ("upv", "1")
     assert renewable[0].capacity == 25.0
     assert renewable[0].heat_rate is None
     assert len(list(system.get_components(ReEDSGenerator))) == 4

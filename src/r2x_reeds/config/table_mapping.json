@@ -2630,12 +2630,22 @@
       },
       {
         "operation": "concat_strings",
-        "columns": [
-          "technology",
-          "resource_class",
-          "region",
-          "year"
-        ],
+        "columns": ["technology", "resource_class"],
+        "separator": "_",
+        "output": "technology_with_class"
+      },
+      {
+        "operation": "choose",
+        "column": "resource_class",
+        "comparison": "equals",
+        "value": "0",
+        "then": "technology",
+        "otherwise": "technology_with_class",
+        "output": "technology_identity"
+      },
+      {
+        "operation": "concat_strings",
+        "columns": ["technology_identity", "region", "year"],
         "separator": "_",
         "output": "name"
       },

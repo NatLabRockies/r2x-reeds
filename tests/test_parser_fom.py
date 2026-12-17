@@ -65,9 +65,9 @@ def test_fom_sources_read_fractional_values_after_inference_window(tmp_path: Pat
     input_path = tmp_path / "inputs_case" / "plantcharout.csv"
     input_path.parent.mkdir(parents=True)
     input_path.write_text(
-        "*i,t,variable,value\n"
-        + "".join(f"tech_{index},2032,fom,{index}\n" for index in range(100))
-        + "fractional-tech,2032,fom,1.2861\n",
+        "*i,c,t,variable,value\n"
+        + "".join(f"tech_{index},0,2032,fom,{index}\n" for index in range(100))
+        + "fractional-tech,0,2032,fom,1.2861\n",
         encoding="utf-8",
     )
     configured = {item["name"]: item for item in package_file_mapping()}
@@ -85,11 +85,11 @@ def test_fom_characteristic_source_preserves_all_years(tmp_path: Path) -> None:
     input_path = run_path / "inputs_case" / "plantcharout.csv"
     input_path.parent.mkdir(parents=True)
     input_path.write_text(
-        "*i,t,variable,value\n"
-        "Gas-CC,2032,fom,20081\n"
-        "Gas-CC,2029,fom,99999\n"
-        "Gas-CC,2032,capcost,not-a-number\n"
-        "wind-ons_1,2032,fom,31000\n",
+        "*i,c,t,variable,value\n"
+        "Gas-CC,0,2032,fom,20081\n"
+        "Gas-CC,0,2029,fom,99999\n"
+        "Gas-CC,0,2032,capcost,not-a-number\n"
+        "wind-ons,1,2032,fom,31000\n",
         encoding="utf-8",
     )
     configured = {item["name"]: item for item in package_file_mapping()}
@@ -106,5 +106,5 @@ def test_fom_characteristic_source_preserves_all_years(tmp_path: Path) -> None:
     assert list(sources["fom_characteristic_source"].iter_rows()) == [
         {"technology": "gas-cc", "year": 2032, "fom_cost": 20081.0},
         {"technology": "gas-cc", "year": 2029, "fom_cost": 99999.0},
-        {"technology": "wind-ons_1", "year": 2032, "fom_cost": 31000.0},
+        {"technology": "wind-ons", "year": 2032, "fom_cost": 31000.0},
     ]

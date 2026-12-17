@@ -51,8 +51,10 @@ manufacturing versioned site archives. Update examples when public contracts cha
 
 `tests/fixtures/reeds_current/` provides small, independent input samples. Each
 sample records its source run and ReEDS commit. When a format changes, update
-only the affected current sample. To test a supported older format, retain the
-changed input and reuse unchanged samples rather than copying a full run.
+only the affected current sample. `tests/fixtures/reeds_legacy/` retains the
+changed capacity, profile and plant-characteristic samples used by the
+in-memory migration tests. Reuse unchanged samples when testing older formats
+rather than copying a full run.
 
 The `reeds_version(commit=...)` marker records a sample's source commit. It
 neither selects fixtures nor establishes compatibility with an entire ReEDS

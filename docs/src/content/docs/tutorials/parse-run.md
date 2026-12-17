@@ -48,8 +48,8 @@ curl -fL \
   -o inputs/test_Pacific.zip
 ```
 
-The archive is about 30 MB and extracts to roughly 62 MB. The parser can upgrade
-run files, so preserve the downloaded archive and work on the extracted copy:
+The archive is about 30 MB and extracts to roughly 62 MB. Extract it for the parser,
+which normalizes older inputs in memory without modifying them:
 
 ```bash
 python -m zipfile -e inputs/test_Pacific.zip tutorial-inputs

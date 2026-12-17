@@ -3,7 +3,7 @@ title: Troubleshooting
 ---
 
 Start from the first exception in the parser or modifier, not a later missing-component error.
-Keep original ReEDS files and reproduce on a working copy: upgrades can modify input CSVs.
+The parser does not modify input files. The separate file upgrader can modify them.
 The [fixture tutorial](/r2x-reeds/tutorials/parse-run/) is the tested baseline; its counts
 and calendar are not acceptance criteria for every ReEDS run.
 

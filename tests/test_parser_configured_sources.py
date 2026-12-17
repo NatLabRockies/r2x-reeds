@@ -63,6 +63,7 @@ def assemble_generator_category_tables(
     """Execute configured generator policy tables through the public assembler."""
     config_path = ReEDSConfig.package_config_path()
     capacity_schema = {
+        "resource_class": ("0", pl.String),
         "region": ("p1", pl.String),
         "vintage": ("init-1", pl.String),
         "year": (2032, pl.Int64),
@@ -558,7 +559,7 @@ def test_renewable_profiles_are_assembled_from_real_hdf5_headers(tmp_path: Path)
     inputs.mkdir(parents=True)
     write_renewable_profile(
         inputs / "recf.h5",
-        columns=["wind-ons|p2", "solar|p1"],
+        columns=["wind-ons|1|p2", "solar|1|p1"],
         values=np.asarray([[0.1, 0.2], [0.3, 0.4], [0.5, 0.6], [0.7, 0.8]], dtype=np.float32),
     )
     with h5py.File(str(inputs / "recf.h5"), "r+") as handle:
@@ -614,9 +615,9 @@ def test_renewable_profiles_are_assembled_from_real_hdf5_headers(tmp_path: Path)
 
     profiles = tables["renewable_profiles"]
     rows = list(profiles.iter_rows())
-    assert profiles.fields() == ["capacity_factor", "datetime", "region", "technology"]
-    assert [(row["datetime"], row["region"], row["technology"]) for row in rows] == [
-        (datetime(2012, 1, 1, hour), region, technology)
+    assert profiles.fields() == ["capacity_factor", "datetime", "region", "resource_class", "technology"]
+    assert [(row["datetime"], row["region"], row["resource_class"], row["technology"]) for row in rows] == [
+        (datetime(2012, 1, 1, hour), region, "1", technology)
         for region, technology in (("p1", "solar"), ("p2", "wind-ons"))
         for hour in range(3)
     ]
@@ -631,7 +632,7 @@ def test_renewable_profile_keeps_sparse_timestamp_at_year_end(tmp_path: Path) ->
     profile_path = inputs / "recf.h5"
     write_renewable_profile(
         profile_path,
-        columns=["wind-ons|p2"],
+        columns=["wind-ons|1|p2"],
         values=np.asarray([[0.75]], dtype=np.float32),
     )
     with h5py.File(str(profile_path), "r+") as handle:
@@ -663,6 +664,7 @@ def test_renewable_profile_keeps_sparse_timestamp_at_year_end(tmp_path: Path) ->
             "capacity_factor": pytest.approx(0.75),
             "datetime": datetime(2012, 12, 31),
             "region": "p2",
+            "resource_class": "1",
             "technology": "wind-ons",
         }
     ]
@@ -677,7 +679,8 @@ def test_renewable_profile_keys_keep_owner_labels_and_all_matching_owners(tmp_pa
     backend = PolarsTabularBackend()
     profiles = pl.DataFrame(
         {
-            "technology": ["WIND-OFS_1"],
+            "technology": ["WIND-OFS-FIXED"],
+            "resource_class": ["1"],
             "region": ["OaA"],
             "datetime": [datetime(2012, 1, 1)],
             "capacity_factor": [0.5],
@@ -685,7 +688,8 @@ def test_renewable_profile_keys_keep_owner_labels_and_all_matching_owners(tmp_pa
     )
     owners = pl.DataFrame(
         {
-            "technology": ["Wind-ofs_1", "wind-ofs_1", "wind-ofs_1"],
+            "technology": ["Wind-ofs-fixed", "wind-ofs-fixed", "wind-ofs-fixed"],
+            "resource_class": ["1", "1", "1"],
             "region": ["Oaa", "oaa", "oaa"],
             "owner_name": ["first", "second", "third"],
             "owner_type": ["ReEDSVariableGenerator"] * 3,
@@ -706,9 +710,9 @@ def test_renewable_profile_keys_keep_owner_labels_and_all_matching_owners(tmp_pa
     assert [
         (row["owner_name"], row["technology"], row["region"], row["solve_year"], row["value"]) for row in rows
     ] == [
-        ("first", "Wind-ofs_1", "Oaa", 2030, 50.0),
-        ("second", "wind-ofs_1", "oaa", 2030, 10.0),
-        ("third", "wind-ofs_1", "oaa", 2035, 20.0),
+        ("first", "Wind-ofs-fixed", "Oaa", 2030, 50.0),
+        ("second", "wind-ofs-fixed", "oaa", 2030, 10.0),
+        ("third", "wind-ofs-fixed", "oaa", 2035, 20.0),
     ]
 
 
@@ -720,12 +724,12 @@ def test_fom_cost_table_filters_native_rows_for_all_requested_years(tmp_path: Pa
     input_dir = tmp_path / "inputs_case"
     input_dir.mkdir()
     (input_dir / "plantcharout.csv").write_text(
-        "*i,t,variable,value\n"
-        "Gas-CC,2032,FOM,12.5\n"
-        "Gas-CC,2032,VOM,3\n"
-        "gas-cc,2040,fom,15\n"
-        "COAL,2040,FOM,20\n"
-        "Gas-CC,2035,FOM,99\n",
+        "*i,c,t,variable,value\n"
+        "Gas-CC,0,2032,FOM,12.5\n"
+        "Gas-CC,0,2032,VOM,3\n"
+        "gas-cc,0,2040,fom,15\n"
+        "COAL,0,2040,FOM,20\n"
+        "Gas-CC,0,2035,FOM,99\n",
         encoding="utf-8",
     )
     data_file = DataFile.model_validate({**cost_record, "relative_fpath": "inputs_case/plantcharout.csv"})
@@ -747,11 +751,11 @@ def test_fom_cost_table_filters_native_rows_for_all_requested_years(tmp_path: Pa
     )
 
     assert list(tables["cost_fom_selected"].iter_rows()) == [
-        {"fom_cost": 12.5, "technology": "gas-cc", "year": 2032},
-        {"fom_cost": 15.0, "technology": "gas-cc", "year": 2040},
-        {"fom_cost": 20.0, "technology": "coal", "year": 2040},
+        {"fom_cost": 12.5, "resource_class": 0, "technology": "gas-cc", "year": 2032},
+        {"fom_cost": 15.0, "resource_class": 0, "technology": "gas-cc", "year": 2040},
+        {"fom_cost": 20.0, "resource_class": 0, "technology": "coal", "year": 2040},
     ]
-    assert tables["cost_fom_selected"].fields() == ["fom_cost", "technology", "year"]
+    assert tables["cost_fom_selected"].fields() == ["fom_cost", "resource_class", "technology", "year"]
 
 
 def test_hydrogen_hdf5_sources_select_all_requested_years_in_table_mapping() -> None:
@@ -2056,7 +2060,15 @@ def test_optional_source_precedence_is_declared_in_table_mapping() -> None:
         for record in table_records
         if record.get("operations") and record["operations"][0]["operation"] == "first_present"
     }
-    assert len(first_present) == 24
+    assert len(first_present) == 26
+    assert first_present["generator_fom_class_delta"] == [
+        "fom_cost_class_delta",
+        "empty_fom_class_delta_rows",
+    ]
+    assert first_present["generator_capital_class_delta"] == [
+        "capital_cost_class_delta",
+        "empty_capital_class_delta_rows",
+    ]
     assert first_present["transmission_capacity_selected"] == [
         "transmission_capacity",
         "transmission_capacity_empty",

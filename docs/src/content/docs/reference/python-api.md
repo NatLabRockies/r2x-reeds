@@ -137,10 +137,10 @@ for supported modifiers.
 ## Upgrader
 
 `ReEDSUpgrader(path: Path | str)` is exported from the package root. Its
-`upgrade(...)` method returns `Result[Path, Exception]`. The parser uses the
-upgrader during its lifecycle; upgrades can change run files, so work on a copy
-of the run. See the [upgrader reference](/r2x-reeds/reference/upgrader/) for
-version detection and step behavior.
+`upgrade(...)` method returns `Result[Path, Exception]` and can modify run
+files. The parser instead normalizes older inputs in memory without modifying
+them. See the [upgrader reference](/r2x-reeds/reference/upgrader/) for version
+detection and step behavior.
 
 ## Saving and inspection
 

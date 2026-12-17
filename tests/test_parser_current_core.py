@@ -627,11 +627,11 @@ def test_public_parser_keeps_solve_year_generator_states_and_profiles_separate(
         system.get_components(ReEDSVariableGenerator),
         key=lambda item: (solve_year_key(item), item.technology),
     )
-    assert [(item.solve_year, item.technology, item.capacity) for item in variable] == [
-        (2032, "upv_1", 10.0),
-        (2032, "wind-ons_1", 20.0),
-        (2035, "upv_1", 30.0),
-        (2035, "wind-ons_1", 40.0),
+    assert [(item.solve_year, item.technology, item.resource_class, item.capacity) for item in variable] == [
+        (2032, "upv", "1", 10.0),
+        (2032, "wind-ons", "1", 20.0),
+        (2035, "upv", "1", 30.0),
+        (2035, "wind-ons", "1", 40.0),
     ]
     for unit, expected_values in zip(
         variable,
@@ -734,8 +734,8 @@ def test_public_parser_builds_generators_from_processed_current_sources(
     assert [
         (item.name, item.technology, item.capacity, item.heat_rate, item.fuel_type) for item in thermal
     ] == [("gas-cc_init-1_p1_2032", "gas-cc", 100.0, 12.0, "gas")]
-    assert [(item.name, item.technology, item.capacity) for item in variable] == [
-        ("upv_1_p1_2032", "upv_1", 40.0)
+    assert [(item.name, item.technology, item.resource_class, item.capacity) for item in variable] == [
+        ("upv_1_p1_2032", "upv", "1", 40.0)
     ]
 
 
@@ -826,12 +826,12 @@ def test_public_parser_uses_overlapping_subset_memberships_independently_of_sola
 
     assert system is not None
     solar_units = {unit.technology: unit for unit in system.get_components(ReEDSVariableGenerator)}
-    assert set(solar_units) == {"upv_1", "csp1_1", "pvb1_1"}
-    assert all(unit.category == "solar" for unit in solar_units.values())
+    assert set(solar_units) == {"upv", "csp1", "pvb1"}
+    assert all(unit.category == "solar" and unit.resource_class == "1" for unit in solar_units.values())
     spinning_name = f"{system.get_component(ReEDSRegion, 'p1').transmission_region}_SPINNING"
-    assert solar_units["upv_1"].ext.get("reserves", []) == []
-    assert solar_units["csp1_1"].ext.get("reserves", []) == []
-    assert solar_units["pvb1_1"].ext["reserves"] == [spinning_name]
+    assert solar_units["upv"].ext.get("reserves", []) == []
+    assert solar_units["csp1"].ext.get("reserves", []) == []
+    assert solar_units["pvb1"].ext["reserves"] == [spinning_name]
 
 
 def test_parser_rejects_missing_characteristic_year_switch(reeds_run_path: Path, tmp_path: Path) -> None:
