@@ -308,6 +308,86 @@ def get_generator_class(
     return Err(TypeError(f"Technology model {tech} not found on {models_path} for categories {categories}"))
 
 
+def validate_class_cost_adjustments(
+    classed_builds: pl.DataFrame,
+    characteristics: pl.DataFrame,
+    /,
+    *,
+    fom: pl.DataFrame,
+    capital: pl.DataFrame,
+    vintages: pl.DataFrame | None,
+    switches: Mapping[str, str],
+) -> Result[None, ValidationError]:
+    """Require nonzero ReEDS class deltas, not the sparse report's implicit zeros."""
+    classes = ["technology", "resource_class"]
+
+    # ReEDS uses the lowest numbered class with a nonzero cost as the reference.
+    costs = (
+        characteristics.select(
+            pl.col("technology", "variable").str.to_lowercase(),
+            pl.col("resource_class"),
+            pl.col("year").cast(pl.Int64),
+            pl.col("fom_cost").cast(pl.Float64).alias("cost"),
+        )
+        .filter(pl.col("variable").is_in(["fom", "capcost"]))
+        .sort(pl.col("resource_class").cast(pl.Int64))
+        .with_columns(
+            reference=pl.col("cost")
+            .filter(pl.col("cost") != 0)
+            .first()
+            .over("technology", "variable", "year")
+        )
+    )
+    differs = pl.col("cost") != pl.col("reference")
+    needs_delta = (pl.col("cost") != 0) & (pl.col("reference") != 0) & differs
+    capital_keys = [*classes, "year"]
+    missing = (
+        classed_builds.select(capital_keys)
+        .unique()
+        .join(costs.filter((pl.col("variable") == "capcost") & needs_delta), on=capital_keys, how="semi")
+        .join(capital.filter(pl.col("capital_fraction_delta").is_finite()), on=capital_keys, how="anti")
+    )
+    if not missing.is_empty():
+        return Err(ValidationError(f"Missing cost_cap_class_frac_delta for {missing.head(5).to_dicts()}"))
+
+    # FOM compares sums over all years assigned to a new vintage, not the solve year.
+    fom_keys = [*classes, "vintage"]
+    annual = costs.filter(pl.col("variable") == "fom")
+    if "startyear" in switches:
+        annual = annual.filter(pl.col("year") >= int(switches["startyear"]))
+    if "endyear" in switches:
+        annual = annual.filter(pl.col("year") <= int(switches["endyear"]))
+    candidates = (
+        classed_builds.select(fom_keys)
+        .unique()
+        .join(fom.filter(pl.col("fom_fraction_delta").is_finite()), on=fom_keys, how="anti")
+        .join(annual.filter(differs & (pl.col("cost") != 0).any().over(classes)), on=classes, how="semi")
+    )
+    if candidates.is_empty():
+        return Ok(None)
+    if vintages is None:
+        return Err(
+            ValidationError(
+                f"Missing cost_fom_class_frac_delta for {candidates.head(5).to_dicts()}. "
+                "Cannot verify a zero adjustment without inputs_case/ivt.csv"
+            )
+        )
+    years = vintages.unpivot(index="technology", variable_name="year", value_name="number").select(
+        pl.col("technology").str.to_lowercase(),
+        pl.col("year").cast(pl.Int64),
+        pl.concat_str(pl.lit("new"), "number").alias("vintage"),
+    )
+    totals = (
+        annual.join(years, on=["technology", "year"])
+        .group_by(fom_keys)
+        .agg(pl.col("cost", "reference").sum())
+    )
+    missing = candidates.join(totals, on=fom_keys, how="left").filter(pl.col("cost").is_null() | needs_delta)
+    if not missing.is_empty():
+        return Err(ValidationError(f"Missing cost_fom_class_frac_delta for {missing.head(5).to_dicts()}"))
+    return Ok(None)
+
+
 def resolve_psh_storage_durations(
     capacity: pl.DataFrame,
     energy: pl.LazyFrame | None,
