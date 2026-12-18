@@ -14,7 +14,7 @@ import pytest
 from r2x_core import PluginContext
 from r2x_core.exceptions import PluginError, ReaderError
 from r2x_reeds import ReEDSConfig, ReEDSParser
-from r2x_reeds.models import ReEDSDemand, ReEDSGenerator, ReEDSReserve
+from r2x_reeds.models import ReEDSDemand, ReEDSGenerator, ReEDSReserve, ReEDSVariableGenerator
 from r2x_reeds.models.enums import ReserveDirection, ReserveType
 from tests.fixtures.data_fixtures import csv_file_mapping, current_data_store
 
@@ -86,7 +86,7 @@ def test_offshore_wind_profiles_and_reserves_match_case_insensitively(
     wind = next(
         generator
         for generator in system.get_components(ReEDSGenerator)
-        if generator.technology == "wind-ofs_1"
+        if generator.technology == "wind-ofs-fixed"
     )
     np.testing.assert_allclose(system.get_time_series(wind, name="max_active_power").data, [50.0, 25.0])
     region = wind.region.transmission_region
@@ -279,14 +279,17 @@ def test_reserve_requirements_and_provider_membership_are_distinct_policies(
         assert requirement.initial_timestamp == datetime(2012, 1, 1)
         assert requirement.resolution == timedelta(hours=1)
         assert requirement.length == 8760
-        generators = {generator.technology: generator for generator in system.get_components(ReEDSGenerator)}
-        expected_technologies = {"wind-ons_1", "upv_1"}
+        generators = {
+            (generator.technology, generator.resource_class): generator
+            for generator in system.get_components(ReEDSVariableGenerator)
+        }
+        expected_technologies = {("wind-ons", "1"), ("upv", "1")}
         if unprofiled_solar_capacity:
-            expected_technologies.add("upv_2")
-            assert not system.has_time_series(generators["upv_2"])
+            expected_technologies.add(("upv", "2"))
+            assert not system.has_time_series(generators[("upv", "2")])
         assert set(generators) == expected_technologies
-        wind = generators["wind-ons_1"]
-        solar = generators["upv_1"]
+        wind = generators[("wind-ons", "1")]
+        solar = generators[("upv", "1")]
         np.testing.assert_allclose(
             system.get_time_series(wind).data, np.tile([20.0, 0.0], profile_hours // 2)
         )

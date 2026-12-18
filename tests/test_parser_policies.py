@@ -66,6 +66,7 @@ def _generator_input_sources(*, storage_duration: float | None = None) -> dict[s
             "name": ["gas-cc_h2-cc_p1_2032", "hyded_p1_2032", "pumped-hydro_1_p1_2032"],
             "category": ["gas-cc_h2-cc", "hydro", "pumped_storage"],
             "technology": ["gas-cc_h2-cc", "hyded", "pumped-hydro_1"],
+            "resource_class": ["0", "0", "0"],
             "component_family": ["thermal", "hydro", "storage"],
             "capacity": [100.0, 100.0, 100.0],
             "vintage": ["new", "new", "new"],

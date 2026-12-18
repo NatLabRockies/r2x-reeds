@@ -32,9 +32,8 @@ ReEDS run inputs, such as `meta.csv`, `inputs_case/` and `outputs/`. The parser
 loads its file mapping during preparation. See the
 [parsing tutorial](/r2x-reeds/tutorials/parse-run/) for context construction and
 the [public config source](https://github.com/NatLabRockies/r2x-reeds/blob/main/src/r2x_reeds/plugin_config.py).
-For direct parser setup, configure the store's upgrades from the plugin config:
-`store.configure_upgrades(plugin_config=reeds_config)`.
-The parser loads its configured readers itself. The removed
+The parser loads its configured readers and normalizes older inputs in memory.
+The removed
 `register_modeled_years_reader` function is no longer needed.
 
 ## Configuration assets
@@ -73,10 +72,24 @@ factors apply to PV profiles. Missing required adjustment values are reported
 as input errors. Neither flag changes installed capacity, and ILR-adjusted
 profiles are not clipped to generator capacity.
 
+#### Resource class costs
+
+For class-indexed runs, `outputs/outputs.h5` reports fixed O&M adjustments in
+`cost_fom_class_frac_delta` by technology, class and vintage. Capital cost
+adjustments use `cost_cap_class_frac_delta` by technology, class and year.
+Duplicate keys fail validation even when the reported values agree.
+
+ReEDS can omit zero adjustments. For new builds, the parser checks missing
+entries against `inputs_case/plantcharout.csv`. Capital costs use the solve
+year. Fixed O&M uses totals across the years assigned to the vintage in
+`inputs_case/ivt.csv`. If costs differ and a missing adjustment cannot be
+verified as zero, restore the matching report and vintage map from the same
+run. Initial capacity does not require new-build adjustments.
+
 #### Pumped-storage hydro duration
 
 Set `use_psh_energy_capacity_duration: true` to derive pumped-storage duration
-from reported `cap_energy_ivrt` (MWh) divided by matching `cap_ivrt` (MW). Matching
+from reported `cap_energy_ivrt` (MWh) divided by matching `cap_icvrt` (MW). Matching
 uses technology, vintage, region, and solve year. The derived duration overrides
 the technology-level duration; battery and other storage duration handling is
 unchanged. With the option disabled (the default), these reports are not required.
@@ -85,10 +98,11 @@ When enabled, both reports are required for included, positive-capacity PSH afte
 technology exclusions and the configured capacity threshold. Missing reports or
 matching rows, duplicate keys, and null, nonpositive, or nonfinite values fail
 explicitly. There is no technology-duration fallback. The reference denominator
-is `cap_ivrt`, even when `generator_capacity_source="degraded"`; selected power
+is `cap_icvrt`, even when `generator_capacity_source="degraded"`; selected power
 must match that reference within `rtol=1e-6` and `atol=1e-6 MW`.
 The table mapping selects the HDF5 or CSV report, and the parser resolves
-duration before generator splitting while leaving `energy_capacity` unset.
+duration before generator splitting while leaving `energy_capacity` unset. Legacy
+`cap_ivrt` is normalized in memory to the current reference-capacity source.
 
 Physical inputs retain their availability semantics. A missing optional file is
 absent; a present empty file is still present; malformed present data is an

@@ -123,12 +123,13 @@
     "name": "online_capacity",
     "relative_fpath": "outputs/outputs.h5",
     "info": {
-      "description": "Online capacity by region, technology, and technology vintage",
+      "description": "Online capacity by region, technology, resource class, and technology vintage",
       "requirement": "optional",
       "units": "MW"
     },
     "columns": [
       {"name": "i", "dtype": "string", "rename": "technology"},
+      {"name": "c", "dtype": "string", "rename": "resource_class"},
       {"name": "v", "dtype": "string", "rename": "vintage"},
       {"name": "r", "dtype": "string", "rename": "region"},
       {"name": "t", "dtype": "int64", "rename": "year"},
@@ -138,7 +139,7 @@
     "reader": {
       "format": "hdf5",
       "options": {
-        "group_key": "cap_ivrt",
+        "group_key": "cap_icvrt",
         "columns_key": "columns",
         "columns_as_datasets": true
       }
@@ -152,12 +153,13 @@
     "name": "online_capacity_degraded",
     "relative_fpath": "outputs/outputs.h5",
     "info": {
-      "description": "Degradation-adjusted online capacity by region, technology, and vintage",
+      "description": "Degradation-adjusted online capacity by region, technology, resource class, and vintage",
       "requirement": "optional",
       "units": "MW"
     },
     "columns": [
       {"name": "i", "dtype": "string", "rename": "technology"},
+      {"name": "c", "dtype": "string", "rename": "resource_class"},
       {"name": "v", "dtype": "string", "rename": "vintage"},
       {"name": "r", "dtype": "string", "rename": "region"},
       {"name": "t", "dtype": "int64", "rename": "year"},
@@ -167,7 +169,7 @@
     "reader": {
       "format": "hdf5",
       "options": {
-        "group_key": "cap_deg_ivrt",
+        "group_key": "cap_deg_icvrt",
         "columns_key": "columns",
         "columns_as_datasets": true
       }
@@ -928,13 +930,14 @@
     "name": "cost_fom",
     "relative_fpath": "inputs_case/plantcharout.csv",
     "info": {
-      "description": "Technology-year fixed O&M from processed plant characteristics in 2004$/MW/year",
+      "description": "Technology-class-year fixed O&M from processed plant characteristics in 2004$/MW/year",
       "units": "2004$/MW/year"
     },
     "reader": {
       "options": {
         "new_columns": [
           "technology",
+          "resource_class",
           "year",
           "variable",
           "fom_cost"
@@ -955,6 +958,7 @@
       "options": {
         "new_columns": [
           "technology",
+          "resource_class",
           "year",
           "variable",
           "fom_cost"
@@ -2375,7 +2379,7 @@
     "name": "psh_reference_capacity_h5",
     "relative_fpath": "outputs/outputs.h5",
     "info": {
-      "description": "Reference cap_ivrt power basis for PSH duration",
+      "description": "Reference cap_icvrt power basis for PSH duration",
       "requirement": "optional",
       "units": "MW"
     },
@@ -2389,7 +2393,7 @@
     "reader": {
       "format": "hdf5",
       "options": {
-        "group_key": "cap_ivrt",
+        "group_key": "cap_icvrt",
         "columns_key": "columns",
         "columns_as_datasets": true
       }
@@ -2398,9 +2402,9 @@
   },
   {
     "name": "psh_reference_capacity_csv",
-    "relative_fpath": "outputs/cap_ivrt.csv",
+    "relative_fpath": "outputs/cap_icvrt.csv",
     "info": {
-      "description": "Reference cap_ivrt power basis for PSH duration",
+      "description": "Reference cap_icvrt power basis for PSH duration",
       "requirement": "optional",
       "units": "MW"
     },
@@ -2413,6 +2417,91 @@
     ],
     "reader": {"options": {"has_header": true}},
     "proc_spec": {"steps": [{"op": "lowercase"}], "kind": "tabular"}
+  },
+  {
+    "name": "class_cost_vintages",
+    "relative_fpath": "inputs_case/ivt.csv",
+    "info": {
+      "description": "New vintage number by technology and calendar year for fixed O&M class adjustments",
+      "requirement": "optional"
+    },
+    "reader": {"options": {"new_columns": ["technology"], "infer_schema": false}}
+  },
+  {
+    "name": "fom_cost_class_delta",
+    "relative_fpath": "outputs/outputs.h5",
+    "info": {
+      "description": "Class- and vintage-specific fixed O&M fractional adjustment",
+      "requirement": "optional"
+    },
+    "columns": [
+      {"name": "i", "dtype": "string", "rename": "technology"},
+      {"name": "c", "dtype": "string", "rename": "resource_class"},
+      {"name": "v", "dtype": "string", "rename": "vintage"},
+      {"name": "Value", "dtype": "float64", "rename": "fraction_delta"}
+    ],
+    "reader": {
+      "format": "hdf5",
+      "options": {
+        "group_key": "cost_fom_class_frac_delta",
+        "columns_key": "columns",
+        "columns_as_datasets": true
+      }
+    },
+    "proc_spec": {
+      "kind": "tabular",
+      "steps": [
+        {"op": "lowercase"},
+        {
+          "op": "assert",
+          "predicate": {
+            "eq": [
+              {"n_unique": [{"struct": ["technology", "resource_class", "vintage"]}]},
+              {"count": [{"struct": ["technology", "resource_class", "vintage"]}]}
+            ]
+          },
+          "message": "Duplicate cost_fom_class_frac_delta keys (technology, resource class, vintage)"
+        }
+      ]
+    }
+  },
+  {
+    "name": "capital_cost_class_delta",
+    "relative_fpath": "outputs/outputs.h5",
+    "info": {
+      "description": "Class- and year-specific capital-cost fractional adjustment",
+      "requirement": "optional"
+    },
+    "columns": [
+      {"name": "i", "dtype": "string", "rename": "technology"},
+      {"name": "c", "dtype": "string", "rename": "resource_class"},
+      {"name": "t", "dtype": "int64", "rename": "year"},
+      {"name": "Value", "dtype": "float64", "rename": "fraction_delta"}
+    ],
+    "reader": {
+      "format": "hdf5",
+      "options": {
+        "group_key": "cost_cap_class_frac_delta",
+        "columns_key": "columns",
+        "columns_as_datasets": true
+      }
+    },
+    "proc_spec": {
+      "kind": "tabular",
+      "steps": [
+        {"op": "lowercase"},
+        {
+          "op": "assert",
+          "predicate": {
+            "eq": [
+              {"n_unique": [{"struct": ["technology", "resource_class", "year"]}]},
+              {"count": [{"struct": ["technology", "resource_class", "year"]}]}
+            ]
+          },
+          "message": "Duplicate cost_cap_class_frac_delta keys (technology, resource class, year)"
+        }
+      ]
+    }
   },
   {
     "name": "cost_capital",

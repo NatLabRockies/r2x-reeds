@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 from collections.abc import Mapping
 from typing import Any, Self, cast
 
@@ -18,6 +19,7 @@ from r2x_core import (
     PluginContext,
     SourceAvailability,
     System,
+    TableMappingRecord,
     TabularSource,
     build_system_from_sources,
 )
@@ -31,9 +33,16 @@ from .parser_utils import (
     resolve_generator_ramp_rates,
     resolve_psh_storage_durations,
     tech_matches_category,
+    validate_class_cost_adjustments,
 )
 from .plugin_config import ReEDSConfig, ReEDSDefaults
-from .upgrader.data_upgrader import run_reeds_upgrades
+from .upgrader.data_upgrader import ReEDSVersionDetector
+from .upgrader.legacy_inputs import (
+    legacy_table_mapping,
+    prepare_legacy_sources,
+    prepare_readonly_sources,
+    uses_legacy_capacity,
+)
 
 CONFIGURATION_GUIDANCE = (
     "To update a configuration override, copy the current package configuration "
@@ -62,7 +71,7 @@ POST_ASSEMBLY_VALIDATION_RECORDS = frozenset(
 
 
 def _validate_renewable_profile_keys(sources: Mapping[str, DecodedSource]) -> None:
-    """Reject profile headers that resolve to the same technology and region."""
+    """Reject malformed or duplicate technology, class, and region profile keys."""
     source = sources.get("renewable_profiles_wide")
     if source is None:
         return
@@ -70,12 +79,16 @@ def _validate_renewable_profile_keys(sources: Mapping[str, DecodedSource]) -> No
         raise TypeError("Renewable profiles must be a tabular source")
     if source.availability is SourceAvailability.ABSENT:
         return
-    headers: dict[tuple[str, str], str] = {}
+    headers: dict[tuple[str, str, str], str] = {}
     for header in source.fields():
-        parts = header.split("|")
-        if len(parts) < 2:
+        if "|" not in header:
             continue
-        key = (parts[0].casefold(), parts[1].casefold())
+        parts = header.split("|")
+        if len(parts) != 3 or not all(parts):
+            raise ValueError(
+                f"renewable profile header {header!r} must contain technology, class, and region"
+            )
+        key = (parts[0].casefold(), parts[1].casefold(), parts[2].casefold())
         if key in headers:
             raise ValueError(
                 f"renewable profile headers {headers[key]!r} and {header!r} collide after casefolding"
@@ -87,11 +100,10 @@ class ReEDSParser(Plugin[ReEDSConfig]):
     """Build a ReEDS ``System`` from a configured run directory.
 
     The parser loads configuration assets, loads the file mapping when the
-    ``DataStore`` is empty, applies configured input upgrades, reads and
+    ``DataStore`` is empty, normalizes older input formats in memory, reads and
     assembles sources, and builds domain components from parser instructions.
-    Configuration assets can be customized with ``config_path_override``.
-    Upgrades may modify run files, so parse a copy when the original inputs must
-    remain unchanged.
+    The parser does not modify run files. Configuration assets can be customized
+    with ``config_path_override``.
 
     Create the parser with a ``PluginContext`` containing ``ReEDSConfig`` and a
     ``DataStore`` rooted at a prepared ReEDS run directory. Replace
@@ -117,6 +129,7 @@ class ReEDSParser(Plugin[ReEDSConfig]):
         self._generator_defaults: ReEDSDefaults | None = None
         self._instructions: list[ParserInstruction] | None = None
         self._technology_categories: dict[str, Any] = {}
+        self._legacy_resource_classes = False
 
     @classmethod
     def from_context(cls, ctx: PluginContext[ReEDSConfig]) -> Self:
@@ -163,10 +176,19 @@ class ReEDSParser(Plugin[ReEDSConfig]):
         return Ok(None)
 
     def on_upgrade(self) -> Result[System | None, Exception]:
-        """Apply the configured ReEDS input upgrades."""
-        result = run_reeds_upgrades(store=self.store, ctx=self.ctx)
-        if result.is_err():
-            return Err(result.err())
+        """Determine the input format without modifying run files."""
+        try:
+            self._legacy_resource_classes = any(
+                uses_legacy_capacity(capacity, folder_path=self.store.folder)
+                for name in ("online_capacity", "online_capacity_degraded")
+                if (capacity := self.store.data_files.get(name)) is not None
+            )
+            if self.ctx.current_version is None:
+                self.ctx.current_version = ReEDSVersionDetector().read_version(self.store.folder)
+            if self.ctx.current_version is None:
+                return Err(ValueError("ReEDS version could not be determined from meta.csv."))
+        except (OSError, ValueError) as error:
+            return Err(error)
         return Ok(None)
 
     def on_build(self) -> Result[System, Exception]:
@@ -273,14 +295,34 @@ class ReEDSParser(Plugin[ReEDSConfig]):
         table_mapping_path = self.config.config_path / "table_mapping.json"
         try:
             reader = DataReader()
-            sources = reader.read_and_assemble_sources(
-                configured_files,
-                folder_path=self.store.folder,
-                mapping_path=table_mapping_path,
-                backend=PolarsTabularBackend(),
-                placeholders=placeholders,
-                initial_sources=initial_sources,
+            configured_files, readonly_sources = prepare_readonly_sources(
+                configured_files, folder_path=self.store.folder
             )
+            initial_sources.update(readonly_sources)
+            if self._legacy_resource_classes:
+                mapping = legacy_table_mapping(json.loads(table_mapping_path.read_text(encoding="utf-8")))
+                configured_files, migrated = prepare_legacy_sources(
+                    configured_files, folder_path=self.store.folder, table_mapping=mapping
+                )
+                initial_sources.update(migrated)
+                records = TypeAdapter(list[TableMappingRecord]).validate_python(mapping)
+                sources = reader.read_and_assemble_records(
+                    configured_files,
+                    records,
+                    folder_path=self.store.folder,
+                    backend=PolarsTabularBackend(),
+                    placeholders=placeholders,
+                    initial_sources=initial_sources,
+                )
+            else:
+                sources = reader.read_and_assemble_sources(
+                    configured_files,
+                    folder_path=self.store.folder,
+                    mapping_path=table_mapping_path,
+                    backend=PolarsTabularBackend(),
+                    placeholders=placeholders,
+                    initial_sources=initial_sources,
+                )
         except FileNotFoundError as error:
             if error.filename != str(table_mapping_path):
                 return Err(error)
@@ -323,7 +365,7 @@ class ReEDSParser(Plugin[ReEDSConfig]):
     def _prepare_generator_input_policies(
         self, sources: Mapping[str, DecodedSource]
     ) -> dict[str, DecodedSource]:
-        """Resolve generator rates and optional PSH duration before component assembly."""
+        """Validate class costs and resolve generator rates and PSH duration before assembly."""
         updated_sources = dict(sources)
         backend = PolarsTabularBackend()
 
@@ -365,6 +407,29 @@ class ReEDSParser(Plugin[ReEDSConfig]):
         switch_column = "parameter" if "parameter" in switches.columns else "switch"
         if switch_column not in switches.columns or "value" not in switches.columns:
             raise ValueError("FOM switches must contain a switch name and value")
+
+        classed_builds = generator_rows.filter(
+            (pl.col("resource_class") != "0")
+            & pl.col("vintage").str.starts_with("new")
+            & (pl.col("capacity") > 0)
+            & (pl.col("capacity") >= self.config.drop_gen_capacity_threshold)
+        )
+        if not self._legacy_resource_classes and not classed_builds.is_empty():
+            characteristics = table("cost_fom", required=True)
+            fom = table("generator_fom_class_delta", required=True)
+            capital = table("generator_capital_class_delta", required=True)
+            assert characteristics is not None and fom is not None and capital is not None
+            validation = validate_class_cost_adjustments(
+                classed_builds,
+                characteristics,
+                fom=fom,
+                capital=capital,
+                vintages=table("class_cost_vintages"),
+                switches=dict(switches.select(switch_column, "value").iter_rows()),
+            )
+            if validation.is_err():
+                raise ValueError(str(validation.unwrap_err()))
+
         water_switch = switches.filter(
             pl.col(switch_column).cast(pl.String).str.to_lowercase() == "gsw_watermain"
         )
