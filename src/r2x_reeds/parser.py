@@ -33,6 +33,7 @@ from .parser_utils import (
     resolve_generator_ramp_rates,
     resolve_psh_storage_durations,
     tech_matches_category,
+    validate_class_cost_adjustments,
 )
 from .plugin_config import ReEDSConfig, ReEDSDefaults
 from .upgrader.data_upgrader import ReEDSVersionDetector
@@ -364,7 +365,7 @@ class ReEDSParser(Plugin[ReEDSConfig]):
     def _prepare_generator_input_policies(
         self, sources: Mapping[str, DecodedSource]
     ) -> dict[str, DecodedSource]:
-        """Resolve generator rates and optional PSH duration before component assembly."""
+        """Validate class costs and resolve generator rates and PSH duration before assembly."""
         updated_sources = dict(sources)
         backend = PolarsTabularBackend()
 
@@ -406,6 +407,29 @@ class ReEDSParser(Plugin[ReEDSConfig]):
         switch_column = "parameter" if "parameter" in switches.columns else "switch"
         if switch_column not in switches.columns or "value" not in switches.columns:
             raise ValueError("FOM switches must contain a switch name and value")
+
+        classed_builds = generator_rows.filter(
+            (pl.col("resource_class") != "0")
+            & pl.col("vintage").str.starts_with("new")
+            & (pl.col("capacity") > 0)
+            & (pl.col("capacity") >= self.config.drop_gen_capacity_threshold)
+        )
+        if not self._legacy_resource_classes and not classed_builds.is_empty():
+            characteristics = table("cost_fom", required=True)
+            fom = table("generator_fom_class_delta", required=True)
+            capital = table("generator_capital_class_delta", required=True)
+            assert characteristics is not None and fom is not None and capital is not None
+            validation = validate_class_cost_adjustments(
+                classed_builds,
+                characteristics,
+                fom=fom,
+                capital=capital,
+                vintages=table("class_cost_vintages"),
+                switches=dict(switches.select(switch_column, "value").iter_rows()),
+            )
+            if validation.is_err():
+                raise ValueError(str(validation.unwrap_err()))
+
         water_switch = switches.filter(
             pl.col(switch_column).cast(pl.String).str.to_lowercase() == "gsw_watermain"
         )

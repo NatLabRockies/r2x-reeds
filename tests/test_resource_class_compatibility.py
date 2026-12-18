@@ -1,6 +1,7 @@
 """ReEDS resource-class input contracts."""
 
 import json
+import shutil
 from datetime import datetime
 from pathlib import Path
 
@@ -9,9 +10,10 @@ import numpy as np
 import polars as pl
 import pytest
 
-from r2x_core import DataReader, DataStore, System, TabularSource, assemble_tables
+from r2x_core import DataReader, DataStore, PluginContext, PluginError, System, TabularSource, assemble_tables
+from r2x_core.exceptions import ReaderError
 from r2x_core.polars_adapter import PolarsTabularBackend
-from r2x_reeds import ReEDSConfig
+from r2x_reeds import ReEDSConfig, ReEDSParser
 from r2x_reeds.models import ReEDSRegion, ReEDSVariableGenerator
 from r2x_reeds.sysmod.pcm_defaults import PCMDefaultsConfig, add_pcm_defaults
 
@@ -126,6 +128,185 @@ def test_cost_adjustments_read_the_class_and_vintage_or_year(
     assert row["resource_class"] == "7"
     assert row["vintage" if axis == "v" else "year"] == axis_value
     assert row["fraction_delta"] == pytest.approx(0.5)
+
+
+def write_report(handle: h5py.File, name: str, **columns: list[str] | list[int] | list[float]) -> None:
+    group = handle.create_group(name)
+    group.create_dataset("columns", data=np.asarray(list(columns), dtype="S16"))
+    for field, values in columns.items():
+        dtype = {"t": "int64", "Value": "float64"}.get(field, "S32")
+        group.create_dataset(field, data=np.asarray(values, dtype=dtype))
+
+
+@pytest.mark.parametrize(
+    ("source_name", "group_name", "axis", "values"),
+    [
+        ("fom_cost_class_delta", "cost_fom_class_frac_delta", "v", ["new1", "NEW1"]),
+        ("capital_cost_class_delta", "cost_cap_class_frac_delta", "t", [2030, 2030]),
+    ],
+)
+@pytest.mark.parametrize("second_delta", [0.5, 0.75], ids=["identical", "conflicting"])
+def test_duplicate_class_adjustments_fail_before_joining_capacity(
+    tmp_path: Path,
+    source_name: str,
+    group_name: str,
+    axis: str,
+    values: list[str] | list[int],
+    second_delta: float,
+) -> None:
+    outputs = tmp_path / "outputs"
+    outputs.mkdir()
+    with h5py.File(outputs / "outputs.h5", "w") as handle:
+        write_report(
+            handle,
+            group_name,
+            i=["geohydro_allkm", "GEOHYDRO_ALLKM"],
+            c=["2", "2"],
+            **{axis: values},
+            Value=[0.5, second_delta],
+        )
+    store = DataStore(path=tmp_path)
+    store.load_file_mapping(ReEDSConfig.package_config_path() / "file_mapping.json")
+
+    with pytest.raises(ReaderError, match=f"Duplicate {group_name}"):
+        DataReader().read_data_files([store[source_name]], folder_path=tmp_path)
+
+
+@pytest.fixture
+def class_cost_run(reeds_run_path: Path, tmp_path: Path) -> Path:
+    run = tmp_path / "run"
+    shutil.copytree(
+        reeds_run_path, run, ignore=shutil.ignore_patterns("recf.h5", "ivt.csv", "plantcharout.csv")
+    )
+    inputs = run / "inputs_case"
+    (inputs / "plantcharout.csv").write_text(
+        "*i,c,t,variable,value\n"
+        "geothermal,1,2032,fom,100\ngeothermal,2,2032,fom,150\n"
+        "geothermal,1,2032,capcost,200\ngeothermal,2,2032,capcost,400\n"
+    )
+    with h5py.File(inputs / "recf.h5", "w") as handle:
+        handle.create_dataset("columns", data=np.asarray(["upv|1|p1"], dtype="S16"))
+        handle.create_dataset("data", data=[[0.2], [0.5]])
+        handle.create_dataset(
+            "index_datetime", data=np.asarray(["2012-01-01T00:00:00", "2012-01-01T01:00:00"], dtype="S19")
+        )
+    with h5py.File(run / "outputs/outputs.h5", "w") as handle:
+        write_report(
+            handle,
+            "cap_icvrt",
+            i=["geothermal"] * 2,
+            c=["1", "2"],
+            v=["new1"] * 2,
+            r=["p1"] * 2,
+            t=[2032] * 2,
+            Value=[20.0, 10.0],
+        )
+        write_report(handle, "cost_cap", i=["geothermal"], t=[2032], Value=[200.0])
+    return run
+
+
+def parse_class_costs(run: Path) -> System:
+    config = ReEDSConfig(solve_year=2032, weather_year=2012)
+    system = ReEDSParser.from_context(PluginContext(config=config, store=DataStore(path=run))).run().system
+    assert system is not None
+    return system
+
+
+@pytest.mark.parametrize(
+    ("vintage", "year", "missing"),
+    [
+        (None, 2032, "cost_fom_class_frac_delta"),
+        ("new1", None, "cost_cap_class_frac_delta"),
+        ("new2", 2032, "cost_fom_class_frac_delta"),
+        ("new1", 2030, "cost_cap_class_frac_delta"),
+    ],
+)
+def test_missing_class_adjustments_reject_differing_costs(
+    class_cost_run: Path, vintage: str | None, year: int | None, missing: str
+) -> None:
+    if vintage is not None:
+        (class_cost_run / "inputs_case/ivt.csv").write_text(",2032\ngeothermal,1\n")
+    with h5py.File(class_cost_run / "outputs/outputs.h5", "a") as handle:
+        if year is not None:
+            write_report(
+                handle, "cost_cap_class_frac_delta", i=["geothermal"], c=["2"], t=[year], Value=[1.0]
+            )
+        if vintage is not None:
+            write_report(
+                handle, "cost_fom_class_frac_delta", i=["geothermal"], c=["2"], v=[vintage], Value=[0.5]
+            )
+
+    with pytest.raises(PluginError, match=rf"{missing}.*geothermal.*'2'"):
+        parse_class_costs(class_cost_run)
+
+
+def test_missing_fom_adjustment_uses_all_years_of_the_build_vintage(class_cost_run: Path) -> None:
+    inputs = class_cost_run / "inputs_case"
+    (inputs / "ivt.csv").write_text(",2031,2032\ngeothermal,1,1\n")
+    (inputs / "plantcharout.csv").write_text(
+        "*i,c,t,variable,value\n"
+        "geothermal,1,2031,fom,100\ngeothermal,2,2031,fom,0\n"
+        "geothermal,1,2032,fom,100\ngeothermal,2,2032,fom,100\n"
+    )
+
+    with pytest.raises(PluginError, match=r"cost_fom_class_frac_delta.*new1"):
+        parse_class_costs(class_cost_run)
+
+
+def test_sparse_reports_preserve_capacity_and_adjust_only_the_matching_class(class_cost_run: Path) -> None:
+    with h5py.File(class_cost_run / "outputs/outputs.h5", "a") as handle:
+        write_report(
+            handle,
+            "cost_fom_class_frac_delta",
+            i=["geothermal"] * 2,
+            c=["2"] * 2,
+            v=["new1", "new2"],
+            Value=[0.5, 0.8],
+        )
+        write_report(
+            handle,
+            "cost_cap_class_frac_delta",
+            i=["geothermal"] * 2,
+            c=["2"] * 2,
+            t=[2030, 2032],
+            Value=[0.5, 1.0],
+        )
+
+    system = parse_class_costs(class_cost_run)
+
+    assert sorted(
+        (g.resource_class, g.capacity, g.fom_cost, g.capital_cost)
+        for g in system.get_components(ReEDSVariableGenerator)
+    ) == [("1", 20.0, 100.0, 200.0), ("2", 10.0, 150.0, 400.0)]
+
+
+def test_zero_vintage_and_year_deltas_need_no_reports(class_cost_run: Path) -> None:
+    inputs = class_cost_run / "inputs_case"
+    (inputs / "ivt.csv").write_text(",2009,2030,2031,2032\ngeothermal,1,1,1,2\n")
+    (inputs / "plantcharout.csv").write_text(
+        "*i,c,t,variable,value\n"
+        "geothermal,1,2009,fom,100\ngeothermal,2,2009,fom,300\n"
+        "geothermal,1,2030,fom,100\ngeothermal,2,2030,fom,50\n"
+        "geothermal,1,2031,fom,100\ngeothermal,2,2031,fom,150\n"
+        "geothermal,1,2032,fom,100\ngeothermal,2,2032,fom,200\n"
+        "geothermal,1,2032,capcost,200\ngeothermal,2,2032,capcost,200\n"
+    )
+
+    system = parse_class_costs(class_cost_run)
+
+    assert sorted(
+        (g.resource_class, g.fom_cost, g.capital_cost) for g in system.get_components(ReEDSVariableGenerator)
+    ) == [("1", 100.0, 200.0), ("2", 100.0, 200.0)]
+
+
+def test_initial_capacity_needs_no_new_build_adjustments(class_cost_run: Path) -> None:
+    with h5py.File(class_cost_run / "outputs/outputs.h5", "r+") as handle:
+        handle["cap_icvrt/v"][1] = b"init-1"
+
+    system = parse_class_costs(class_cost_run)
+
+    initial = system.get_component(ReEDSVariableGenerator, "geothermal_2_init-1_p1_2032")
+    assert (initial.fom_cost, initial.capital_cost) == (100.0, 200.0)
 
 
 def test_renewable_profile_labels_preserve_class_and_region() -> None:

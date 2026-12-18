@@ -2419,6 +2419,15 @@
     "proc_spec": {"steps": [{"op": "lowercase"}], "kind": "tabular"}
   },
   {
+    "name": "class_cost_vintages",
+    "relative_fpath": "inputs_case/ivt.csv",
+    "info": {
+      "description": "New vintage number by technology and calendar year for fixed O&M class adjustments",
+      "requirement": "optional"
+    },
+    "reader": {"options": {"new_columns": ["technology"], "infer_schema": false}}
+  },
+  {
     "name": "fom_cost_class_delta",
     "relative_fpath": "outputs/outputs.h5",
     "info": {
@@ -2439,7 +2448,22 @@
         "columns_as_datasets": true
       }
     },
-    "proc_spec": {"steps": [{"op": "lowercase"}], "kind": "tabular"}
+    "proc_spec": {
+      "kind": "tabular",
+      "steps": [
+        {"op": "lowercase"},
+        {
+          "op": "assert",
+          "predicate": {
+            "eq": [
+              {"n_unique": [{"struct": ["technology", "resource_class", "vintage"]}]},
+              {"count": [{"struct": ["technology", "resource_class", "vintage"]}]}
+            ]
+          },
+          "message": "Duplicate cost_fom_class_frac_delta keys (technology, resource class, vintage)"
+        }
+      ]
+    }
   },
   {
     "name": "capital_cost_class_delta",
@@ -2462,7 +2486,22 @@
         "columns_as_datasets": true
       }
     },
-    "proc_spec": {"steps": [{"op": "lowercase"}], "kind": "tabular"}
+    "proc_spec": {
+      "kind": "tabular",
+      "steps": [
+        {"op": "lowercase"},
+        {
+          "op": "assert",
+          "predicate": {
+            "eq": [
+              {"n_unique": [{"struct": ["technology", "resource_class", "year"]}]},
+              {"count": [{"struct": ["technology", "resource_class", "year"]}]}
+            ]
+          },
+          "message": "Duplicate cost_cap_class_frac_delta keys (technology, resource class, year)"
+        }
+      ]
+    }
   },
   {
     "name": "cost_capital",

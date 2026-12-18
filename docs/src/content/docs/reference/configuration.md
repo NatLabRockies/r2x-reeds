@@ -72,6 +72,20 @@ factors apply to PV profiles. Missing required adjustment values are reported
 as input errors. Neither flag changes installed capacity, and ILR-adjusted
 profiles are not clipped to generator capacity.
 
+#### Resource class costs
+
+For class-indexed runs, `outputs/outputs.h5` reports fixed O&M adjustments in
+`cost_fom_class_frac_delta` by technology, class and vintage. Capital cost
+adjustments use `cost_cap_class_frac_delta` by technology, class and year.
+Duplicate keys fail validation even when the reported values agree.
+
+ReEDS can omit zero adjustments. For new builds, the parser checks missing
+entries against `inputs_case/plantcharout.csv`. Capital costs use the solve
+year. Fixed O&M uses totals across the years assigned to the vintage in
+`inputs_case/ivt.csv`. If costs differ and a missing adjustment cannot be
+verified as zero, restore the matching report and vintage map from the same
+run. Initial capacity does not require new-build adjustments.
+
 #### Pumped-storage hydro duration
 
 Set `use_psh_energy_capacity_duration: true` to derive pumped-storage duration
