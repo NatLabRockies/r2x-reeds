@@ -29,8 +29,8 @@ def test_configured_capacity_source_selects_degradation_adjusted_values(
     generator_run_path: Path, reeds_config: ReEDSConfig
 ) -> None:
     outputs = generator_run_path / "outputs"
-    (outputs / "cap_ivrt.csv").write_text("i,v,r,t,Value,fuel_type\nGas-CC,init-1,p1,2032,100,gas\n")
-    (outputs / "cap_deg_ivrt.csv").write_text("i,v,r,t,Value,fuel_type\nGas-CC,init-1,p1,2032,250,gas\n")
+    (outputs / "cap_icvrt.csv").write_text("i,c,v,r,t,Value,fuel_type\nGas-CC,0,init-1,p1,2032,100,gas\n")
+    (outputs / "cap_deg_icvrt.csv").write_text("i,c,v,r,t,Value,fuel_type\nGas-CC,0,init-1,p1,2032,250,gas\n")
 
     system = build_generator_system(
         generator_run_path,
@@ -45,8 +45,10 @@ def test_configured_capacity_source_selects_degradation_adjusted_values(
 def test_missing_configured_capacity_source_does_not_fall_back(
     generator_run_path: Path, reeds_config: ReEDSConfig
 ) -> None:
-    (generator_run_path / "outputs" / "cap_ivrt.csv").write_text("i,v,r,t,Value\nGas-CC,init-1,p1,2032,100\n")
-    (generator_run_path / "outputs" / "cap_deg_ivrt.csv").unlink(missing_ok=True)
+    (generator_run_path / "outputs" / "cap_icvrt.csv").write_text(
+        "i,c,v,r,t,Value\nGas-CC,0,init-1,p1,2032,100\n"
+    )
+    (generator_run_path / "outputs" / "cap_deg_icvrt.csv").unlink(missing_ok=True)
 
     with pytest.raises(PluginError) as captured:
         build_generator_system(
@@ -57,14 +59,14 @@ def test_missing_configured_capacity_source_does_not_fall_back(
         )
 
     assert isinstance(captured.value.__cause__, FileNotFoundError)
-    assert "cap_deg_ivrt.csv" in str(captured.value.__cause__)
+    assert "cap_deg_icvrt.csv" in str(captured.value.__cause__)
 
 
 def test_inline_fuel_type_satisfies_thermal_mapping_without_fuel_map(
     generator_run_path: Path, reeds_config: ReEDSConfig
 ) -> None:
     outputs = generator_run_path / "outputs"
-    (outputs / "cap_ivrt.csv").write_text("i,v,r,t,Value,fuel_type\nGas-CC,init-1,p1,2032,100,GAS\n")
+    (outputs / "cap_icvrt.csv").write_text("i,c,v,r,t,Value,fuel_type\nGas-CC,0,init-1,p1,2032,100,GAS\n")
     (outputs / "fuel2tech.csv").unlink(missing_ok=True)
 
     system = build_generator_system(generator_run_path, config=reeds_config)
@@ -74,7 +76,9 @@ def test_inline_fuel_type_satisfies_thermal_mapping_without_fuel_map(
 
 
 def test_unresolved_thermal_fuel_requires_the_physical_mapping(generator_run_path: Path) -> None:
-    (generator_run_path / "outputs" / "cap_ivrt.csv").write_text("i,v,r,t,Value\nGas-CC,init-1,p1,2032,100\n")
+    (generator_run_path / "outputs" / "cap_icvrt.csv").write_text(
+        "i,c,v,r,t,Value\nGas-CC,0,init-1,p1,2032,100\n"
+    )
     (generator_run_path / "outputs" / "fuel2tech.csv").unlink(missing_ok=True)
 
     with pytest.raises(PluginError) as captured:
@@ -87,7 +91,9 @@ def test_unresolved_thermal_fuel_requires_the_physical_mapping(generator_run_pat
 def test_present_empty_fuel_mapping_is_valid_and_uses_other_fallback(
     generator_run_path: Path, reeds_config: ReEDSConfig
 ) -> None:
-    (generator_run_path / "outputs" / "cap_ivrt.csv").write_text("i,v,r,t,Value\nGas-CC,init-1,p1,2032,100\n")
+    (generator_run_path / "outputs" / "cap_icvrt.csv").write_text(
+        "i,c,v,r,t,Value\nGas-CC,0,init-1,p1,2032,100\n"
+    )
     (generator_run_path / "outputs" / "fuel2tech.csv").write_text("f,i,Value\n")
 
     system = build_generator_system(generator_run_path, config=reeds_config)
@@ -99,7 +105,9 @@ def test_present_empty_fuel_mapping_is_valid_and_uses_other_fallback(
 def test_generator_classification_override_matches_technology_case_insensitively(
     generator_run_path: Path, reeds_config: ReEDSConfig
 ) -> None:
-    (generator_run_path / "outputs" / "cap_ivrt.csv").write_text("i,v,r,t,Value\nGas-CC,init-1,p1,2032,100\n")
+    (generator_run_path / "outputs" / "cap_icvrt.csv").write_text(
+        "i,c,v,r,t,Value\nGas-CC,0,init-1,p1,2032,100\n"
+    )
     config = reeds_config.model_copy(
         update={
             "generator_classification_overrides": [
@@ -117,8 +125,8 @@ def test_generator_classification_override_matches_technology_case_insensitively
 def test_category_classification_keeps_all_repeated_technology_capacity_rows(
     generator_run_path: Path, reeds_config: ReEDSConfig
 ) -> None:
-    (generator_run_path / "outputs" / "cap_ivrt.csv").write_text(
-        "i,v,r,t,Value\nGas-CC,init-1,p1,2032,100\nGas-CC,init-2,p3,2032,200\n"
+    (generator_run_path / "outputs" / "cap_icvrt.csv").write_text(
+        "i,c,v,r,t,Value\nGas-CC,0,init-1,p1,2032,100\nGas-CC,0,init-2,p3,2032,200\n"
     )
 
     system = build_generator_system(generator_run_path, config=reeds_config)
@@ -139,7 +147,9 @@ def test_category_classification_keeps_all_repeated_technology_capacity_rows(
 def test_exact_classification_override_changes_the_component_family(
     generator_run_path: Path, reeds_config: ReEDSConfig
 ) -> None:
-    (generator_run_path / "outputs" / "cap_ivrt.csv").write_text("i,v,r,t,Value\ngas-cc,init-1,p1,2032,100\n")
+    (generator_run_path / "outputs" / "cap_icvrt.csv").write_text(
+        "i,c,v,r,t,Value\ngas-cc,0,init-1,p1,2032,100\n"
+    )
     config = reeds_config.model_copy(
         update={
             "generator_classification_overrides": [
@@ -159,19 +169,19 @@ def test_thermal_heat_rate_fill_is_grouped_by_vintage_and_does_not_fill_renewabl
 ) -> None:
     """Known rates, same-vintage means, and the thermal default stay distinct."""
     outputs = generator_run_path / "outputs"
-    (outputs / "cap_ivrt.csv").write_text(
-        "i,v,r,t,Value\n"
-        "Gas-CC,init-1,p1,2032,100\n"
-        "Gas-CC,init-1,p3,2032,200\n"
-        "Gas-CC,init-2,p1,2032,50\n"
-        "upv_1,new1,p1,2032,25\n"
+    (outputs / "cap_icvrt.csv").write_text(
+        "i,c,v,r,t,Value\n"
+        "Gas-CC,0,init-1,p1,2032,100\n"
+        "Gas-CC,0,init-1,p3,2032,200\n"
+        "Gas-CC,0,init-2,p1,2032,50\n"
+        "upv,1,new1,p1,2032,25\n"
     )
     (outputs / "heat_rate.csv").write_text(
         "i,v,r,t,Value\n"
         "Gas-CC,init-1,p1,2032,12\n"
         "Gas-CC,init-1,p3,2032,\n"
         "Gas-CC,init-2,p1,2032,\n"
-        "upv_1,new1,p1,2032,\n"
+        "upv,new1,p1,2032,\n"
     )
     (generator_run_path / "inputs_case" / "ramprate.csv").write_text("Gas-CC,0.25\n")
 
@@ -197,7 +207,7 @@ def test_configured_default_heat_rate_fills_missing_thermal_values(
 ) -> None:
     """The instance defaults override the thermal heat-rate fallback."""
     outputs = generator_run_path / "outputs"
-    (outputs / "cap_ivrt.csv").write_text("i,v,r,t,Value\nGas-CC,init-1,p1,2032,100\n")
+    (outputs / "cap_icvrt.csv").write_text("i,c,v,r,t,Value\nGas-CC,0,init-1,p1,2032,100\n")
     (outputs / "heat_rate.csv").unlink()
 
     system = build_generator_system(generator_run_path, config=reeds_config, default_heat_rate=14.5)
@@ -214,11 +224,11 @@ def test_storage_duration_uses_technology_value_then_unit_value_and_omits_unknow
 ) -> None:
     """The detailed output fills missing duration without overwriting known duration."""
     outputs = generator_run_path / "outputs"
-    (outputs / "cap_ivrt.csv").write_text(
-        "i,v,r,t,Value\n"
-        "battery_4,init-1,p1,2032,100\n"
-        "battery_6,init-1,p1,2032,200\n"
-        "battery_8,init-1,p1,2032,300\n"
+    (outputs / "cap_icvrt.csv").write_text(
+        "i,c,v,r,t,Value\n"
+        "battery_4,0,init-1,p1,2032,100\n"
+        "battery_6,0,init-1,p1,2032,200\n"
+        "battery_8,0,init-1,p1,2032,300\n"
     )
     (outputs / "storage_duration.csv").write_text("i,value\nbattery_4,4\nbattery_6,\nbattery_8,\n")
     (outputs / "storage_duration_out.csv").write_text(
@@ -248,7 +258,7 @@ def test_exact_fuel_mapping_precedes_base_technology_fallback(
 ) -> None:
     """An exact technology match takes precedence over conflicting base mappings."""
     outputs = generator_run_path / "outputs"
-    (outputs / "cap_ivrt.csv").write_text("i,v,r,t,Value\nGas-CC_case,init-1,p1,2032,100\n")
+    (outputs / "cap_icvrt.csv").write_text("i,c,v,r,t,Value\nGas-CC_case,0,init-1,p1,2032,100\n")
     (outputs / "heat_rate.csv").write_text("i,v,r,t,Value\nGas-CC_case,init-1,p1,2032,10\n")
     (outputs / "fuel2tech.csv").write_text(
         "f,i,Value\nNATURALGAS,Gas-CC,True\nOIL,Gas-CC_z,True\nGAS,Gas-CC_case,True\n"
@@ -266,7 +276,7 @@ def test_fuel_base_mapping_sort_can_be_overridden_by_instance_config(
 ) -> None:
     """The instance file mapping controls the tie-breaker for base technology matches."""
     outputs = generator_run_path / "outputs"
-    (outputs / "cap_ivrt.csv").write_text("i,v,r,t,Value\nGas-CC_case,init-1,p1,2032,100\n")
+    (outputs / "cap_icvrt.csv").write_text("i,c,v,r,t,Value\nGas-CC_case,0,init-1,p1,2032,100\n")
     (outputs / "fuel2tech.csv").write_text("f,i,Value\nNATURALGAS,Gas-CC,True\nH2CT,Gas-CC_H2-CT,True\n")
 
     system = build_generator_system(generator_run_path, config=reeds_config, fuel_base_sort="asc")
@@ -289,7 +299,7 @@ def test_fuel_mapping_uses_base_technology_and_defaults_only_unmapped_thermal_ro
 ) -> None:
     """Suffixes do not break fuel matching or change exact-technology fuel prices."""
     outputs = generator_run_path / "outputs"
-    (outputs / "cap_ivrt.csv").write_text("i,v,r,t,Value\nGas-CC_case,init-1,p1,2032,100\n")
+    (outputs / "cap_icvrt.csv").write_text("i,c,v,r,t,Value\nGas-CC_case,0,init-1,p1,2032,100\n")
     (outputs / "heat_rate.csv").write_text("i,v,r,t,Value\nGas-CC_case,init-1,p1,2032,10\n")
     (outputs / "fuel_price.csv").write_text("i,r,t,Value\nGas-CC_case,p1,2032,7\n")
     (outputs / "fuel2tech.csv").write_text(f"f,i,Value\n{source_fuel},{mapped_technology},c_bool(True)\n")

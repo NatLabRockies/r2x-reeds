@@ -53,6 +53,23 @@ def write_current_meta(run_path: Path) -> None:
     )
 
 
+def test_parser_upgrade_hook_reads_version_without_moving_run_files(tmp_path: Path) -> None:
+    write_current_meta(tmp_path)
+    inputs = tmp_path / "inputs_case"
+    inputs.mkdir()
+    old_map = inputs / "hmap_allyrs.csv"
+    old_map.write_text("*timestamp,h\n2012-01-01T00:00:00,h1\n")
+    ctx = PluginContext(
+        config=ReEDSConfig(solve_year=2032, weather_year=2012), store=DataStore(path=tmp_path)
+    )
+    parser = ReEDSParser.from_context(ctx)
+    assert parser.on_prepare().is_ok()
+    assert parser.on_upgrade().is_ok()
+    assert ctx.current_version == "2026.10.04"
+    assert old_map.is_file()
+    assert not (inputs / "rep/hmap_allyrs.csv").exists()
+
+
 def copy_package_config(destination: Path) -> Path:
     config_path = destination / "alternate-config"
     shutil.copytree(ReEDSConfig.package_config_path(), config_path)
@@ -430,7 +447,7 @@ def test_psh_duration_uses_selected_energy_and_reference_sources(
 
     keys = ["i", "v", "r", "t"]
     energy = pl.read_csv(run_path / "outputs" / "cap_energy_ivrt.csv")
-    reference = pl.read_csv(run_path / "outputs" / "cap_ivrt.csv")
+    reference = pl.read_csv(run_path / "outputs" / "cap_icvrt.csv")
     expected = {
         (row["i"].casefold(), row["v"].casefold(), row["r"].casefold(), row["t"]): row["Value"]
         / row["reference_capacity"]
@@ -453,12 +470,12 @@ def test_public_parser_aggregates_variable_capacity_and_preserves_unknown_fom(
     """The typed builder aggregates matching solar rows without inventing unknown FOM."""
     run_path = tmp_path / "run"
     shutil.copytree(reeds_run_path, run_path)
-    (run_path / "outputs" / "cap_ivrt.csv").write_text(
-        "i,v,r,t,Value\nupv_1,new1,p1,2032,10\nupv_1,new2,p1,2032,30\n",
+    (run_path / "outputs" / "cap_icvrt.csv").write_text(
+        "i,c,v,r,t,Value\nupv,1,new1,p1,2032,10\nupv,1,new2,p1,2032,30\n",
         encoding="utf-8",
     )
     (run_path / "inputs_case" / "plantcharout.csv").write_text(
-        "*i,t,variable,value\nGas-CC,2032,fom,20081\n",
+        "*i,c,t,variable,value\nGas-CC,0,2032,fom,20081\n",
         encoding="utf-8",
     )
     config_path = copy_package_config(tmp_path)
@@ -487,10 +504,10 @@ def test_duplicate_outage_lookup_does_not_multiply_generator_capacity(
     run_path = tmp_path / "run"
     shutil.copytree(reeds_run_path, run_path)
     outputs = run_path / "outputs"
-    (outputs / "cap_ivrt.csv").write_text(
-        "i,v,r,t,Value\nupv_1,new1,p1,2032,10\nupv_1,new2,p1,2032,30\n", encoding="utf-8"
+    (outputs / "cap_icvrt.csv").write_text(
+        "i,c,v,r,t,Value\nupv,1,new1,p1,2032,10\nupv,1,new2,p1,2032,30\n", encoding="utf-8"
     )
-    (outputs / "forced_outage.csv").write_text("i,Value\nupv_1,0.1\nupv_1,0.1\nupv_1,0.9\n", encoding="utf-8")
+    (outputs / "forced_outage.csv").write_text("i,Value\nupv,0.1\nupv,0.1\nupv,0.9\n", encoding="utf-8")
     config = ReEDSConfig(solve_year=2032, weather_year=2012, case_name="duplicate-outage-lookup")
 
     system = build_generator_system(run_path, config=config)
@@ -514,7 +531,7 @@ def test_public_parser_handles_empty_reserve_product_configuration(
     assert list(system.get_components(ReEDSReserve)) == []
 
 
-@pytest.mark.parametrize("wind_header", ["wind-ons_1|p1", "WIND-ONS_1|P1"], ids=["exact", "mixed"])
+@pytest.mark.parametrize("wind_header", ["wind-ons|1|p1", "WIND-ONS|1|P1"], ids=["exact", "mixed"])
 def test_public_parser_keeps_solve_year_generator_states_and_profiles_separate(
     reeds_run_path: Path, tmp_path: Path, wind_header: str
 ) -> None:
@@ -522,11 +539,11 @@ def test_public_parser_keeps_solve_year_generator_states_and_profiles_separate(
     shutil.copytree(reeds_run_path, run_path)
     inputs = run_path / "inputs_case"
     outputs = run_path / "outputs"
-    (outputs / "cap_ivrt.csv").write_text(
-        "i,v,r,t,Value\n"
-        "Gas-CC,init-1,p1,2032,100\nGas-CC,init-1,p1,2035,250\n"
-        "upv_1,new1,p1,2032,10\nupv_1,new1,p1,2035,30\n"
-        "wind-ons_1,new1,p1,2032,20\nwind-ons_1,new1,p1,2035,40\n",
+    (outputs / "cap_icvrt.csv").write_text(
+        "i,c,v,r,t,Value\n"
+        "Gas-CC,0,init-1,p1,2032,100\nGas-CC,0,init-1,p1,2035,250\n"
+        "upv,1,new1,p1,2032,10\nupv,1,new1,p1,2035,30\n"
+        "wind-ons,1,new1,p1,2032,20\nwind-ons,1,new1,p1,2035,40\n",
         encoding="utf-8",
     )
     (outputs / "heat_rate.csv").write_text(
@@ -543,7 +560,7 @@ def test_public_parser_keeps_solve_year_generator_states_and_profiles_separate(
         encoding="utf-8",
     )
     (inputs / "plantcharout.csv").write_text(
-        "*i,t,variable,value\nGas-CC,2032,fom,20081\nGas-CC,2035,fom,25081\n",
+        "*i,c,t,variable,value\nGas-CC,0,2032,fom,20081\nGas-CC,0,2035,fom,25081\n",
         encoding="utf-8",
     )
 
@@ -587,7 +604,7 @@ def test_public_parser_keeps_solve_year_generator_states_and_profiles_separate(
     )
 
     with h5py.File(inputs / "recf.h5", "w") as handle:
-        handle.create_dataset("columns", data=np.asarray(["upv_1|p1", wind_header], dtype="S32"))
+        handle.create_dataset("columns", data=np.asarray(["upv|1|p1", wind_header], dtype="S32"))
         handle.create_dataset("data", data=np.asarray([[0.0, 0.25], [0.5, 0.5]], dtype=np.float32))
         handle.create_dataset(
             "index_0",
@@ -718,9 +735,9 @@ def test_public_parser_builds_generators_from_processed_current_sources(
     run_path = tmp_path / "run"
     shutil.copytree(reeds_run_path, run_path)
     outputs = run_path / "outputs"
-    (outputs / "cap_ivrt.csv").write_text(
-        "i,v,r,t,Value\nGas-CC,init-1,p1,2032,100\nupv_1,new1,p1,2032,10\n"
-        "upv_1,new2,p1,2032,30\nupv_1,new1,p1,2029,99\n",
+    (outputs / "cap_icvrt.csv").write_text(
+        "i,c,v,r,t,Value\nGas-CC,0,init-1,p1,2032,100\nupv,1,new1,p1,2032,10\n"
+        "upv,1,new2,p1,2032,30\nupv,1,new1,p1,2029,99\n",
         encoding="utf-8",
     )
     (outputs / "heat_rate.csv").write_text("i,v,r,t,Value\nGas-CC,init-1,p1,2032,12\n", encoding="utf-8")
@@ -752,8 +769,10 @@ def test_public_parser_selects_the_configured_generator_capacity_source(
     run_path = tmp_path / "run"
     shutil.copytree(reeds_run_path, run_path)
     outputs = run_path / "outputs"
-    (outputs / "cap_ivrt.csv").write_text("i,v,r,t,Value\nGas-CC,init-1,p1,2032,100\n", encoding="utf-8")
-    (outputs / "cap_deg_ivrt.csv").write_text("i,v,r,t,Value\nGas-CC,init-1,p1,2032,250\n", encoding="utf-8")
+    (outputs / "cap_icvrt.csv").write_text("i,c,v,r,t,Value\nGas-CC,0,init-1,p1,2032,100\n", encoding="utf-8")
+    (outputs / "cap_deg_icvrt.csv").write_text(
+        "i,c,v,r,t,Value\nGas-CC,0,init-1,p1,2032,250\n", encoding="utf-8"
+    )
     (outputs / "heat_rate.csv").write_text("i,v,r,t,Value\nGas-CC,init-1,p1,2032,12\n", encoding="utf-8")
     (outputs / "fuel2tech.csv").write_text("f,i,Value\nGAS,Gas-CC,c_bool(True)\n", encoding="utf-8")
 
@@ -773,8 +792,8 @@ def test_public_parser_builds_storage_and_hydro_from_typed_sources(
     run_path = tmp_path / "run"
     shutil.copytree(reeds_run_path, run_path)
     outputs = run_path / "outputs"
-    (outputs / "cap_ivrt.csv").write_text(
-        "i,v,r,t,Value\nbattery_4,new1,p1,2032,20\nhydD,new1,p1,2032,40\nhydND,new1,p1,2032,50\n",
+    (outputs / "cap_icvrt.csv").write_text(
+        "i,c,v,r,t,Value\nbattery_4,0,new1,p1,2032,20\nhydD,0,new1,p1,2032,40\nhydND,0,new1,p1,2032,50\n",
         encoding="utf-8",
     )
     (outputs / "storage_duration.csv").write_text("i,Value\nbattery_4,4\n", encoding="utf-8")
@@ -797,8 +816,8 @@ def test_public_parser_uses_overlapping_subset_memberships_independently_of_sola
 ) -> None:
     run_path = tmp_path / "run"
     shutil.copytree(reeds_run_path, run_path)
-    (run_path / "outputs" / "cap_ivrt.csv").write_text(
-        "i,v,r,t,Value\nupv_1,new1,p1,2032,100\ncsp1_1,new1,p1,2032,200\npvb1_1,new1,p1,2032,300\n",
+    (run_path / "outputs" / "cap_icvrt.csv").write_text(
+        "i,c,v,r,t,Value\nupv,1,new1,p1,2032,100\ncsp1,1,new1,p1,2032,200\npvb1,1,new1,p1,2032,300\n",
         encoding="utf-8",
     )
     config_path = copy_package_config(tmp_path)
@@ -857,11 +876,11 @@ def test_fom_validation_precedes_materialized_generator_errors(
     """Report an earlier FOM policy error before an invalid generator value is materialized."""
     run_path = tmp_path / "run"
     shutil.copytree(reeds_run_path, run_path)
-    (run_path / "outputs" / "cap_ivrt.csv").write_text(
-        "i,v,r,t,Value\nupv_1,new1,p1,2032,100\n", encoding="utf-8"
+    (run_path / "outputs" / "cap_icvrt.csv").write_text(
+        "i,c,v,r,t,Value\nupv,1,new1,p1,2032,100\n", encoding="utf-8"
     )
     (run_path / "outputs" / "cost_vom.csv").write_text(
-        "i,v,r,t,value\nupv_1,new1,p1,2032,not-a-number\n", encoding="utf-8"
+        "i,v,r,t,value\nupv,new1,p1,2032,not-a-number\n", encoding="utf-8"
     )
     if invalid_scalar:
         scalars_path = run_path / "inputs_case" / "scalars.csv"
@@ -879,8 +898,8 @@ def test_public_parser_skips_consuming_technology_when_exclusions_are_empty(
 ) -> None:
     run_path = tmp_path / "run"
     shutil.copytree(reeds_run_path, run_path)
-    (run_path / "outputs" / "cap_ivrt.csv").write_text(
-        "i,v,r,t,Value\nGas-CC,init-1,p1,2032,100\nelectrolyzer,new1,p1,2032,20\n",
+    (run_path / "outputs" / "cap_icvrt.csv").write_text(
+        "i,c,v,r,t,Value\nGas-CC,0,init-1,p1,2032,100\nelectrolyzer,0,new1,p1,2032,20\n",
         encoding="utf-8",
     )
     config = ReEDSConfig(solve_year=2032, weather_year=2012)
@@ -891,8 +910,8 @@ def test_public_parser_skips_consuming_technology_when_exclusions_are_empty(
 
     included_run_path = tmp_path / "included-run"
     shutil.copytree(reeds_run_path, included_run_path)
-    (included_run_path / "outputs" / "cap_ivrt.csv").write_text(
-        "i,v,r,t,Value\nGas-CC,init-1,p1,2032,100\nelectrolyzer,new1,p1,2032,20\n",
+    (included_run_path / "outputs" / "cap_icvrt.csv").write_text(
+        "i,c,v,r,t,Value\nGas-CC,0,init-1,p1,2032,100\nelectrolyzer,0,new1,p1,2032,20\n",
         encoding="utf-8",
     )
     included_system = build_generator_system(
@@ -921,8 +940,8 @@ def test_public_parser_preserves_exclusion_and_tiny_capacity_policy(
 ) -> None:
     run_path = tmp_path / "run"
     shutil.copytree(reeds_run_path, run_path)
-    (run_path / "outputs" / "cap_ivrt.csv").write_text(
-        f"i,v,r,t,Value\ncan-imports,new1,p1,2032,{capacity}\nupv_1,new1,p1,2032,1\n",
+    (run_path / "outputs" / "cap_icvrt.csv").write_text(
+        f"i,c,v,r,t,Value\ncan-imports,0,new1,p1,2032,{capacity}\nupv,1,new1,p1,2032,1\n",
         encoding="utf-8",
     )
     config = ReEDSConfig(
@@ -1492,8 +1511,8 @@ def test_public_parser_builds_peak_and_profile_from_same_load_source(
 ) -> None:
     run_path = tmp_path / "run"
     shutil.copytree(reeds_run_path, run_path)
-    (run_path / "outputs" / "cap_ivrt.csv").write_text(
-        "i,v,r,t,Value\ncan-imports,new1,p1,2032,1\n", encoding="utf-8"
+    (run_path / "outputs" / "cap_icvrt.csv").write_text(
+        "i,c,v,r,t,Value\ncan-imports,0,new1,p1,2032,1\n", encoding="utf-8"
     )
     config_path = copy_package_config(tmp_path)
     configure_csv_sources(config_path)

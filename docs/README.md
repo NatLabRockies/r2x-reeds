@@ -54,8 +54,8 @@ uv run pytest tests/test_docs_examples.py tests/test_docs_api.py --no-cov
 The console runner collects `python doctest` fences, keeps sequential blocks in
 one page namespace, checks expected output and assertions, and rejects empty
 collection or skipped examples. It runs the Pacific tutorial once in a temporary
-workspace with the same seven supplemental operating-cost inputs and reads the
-technology-upgrade set from the archive's HDF5 dataset. Other pages reload the
+workspace using the archive's class-indexed reports, operating costs and HDF5
+technology-upgrade set. Other pages reload the
 checked tutorial snapshot. The PCM inspection
 script uses the guide's explicit 50 $/MW baseline policy. External production-only
 policy profiles still require the user's reviewed data.

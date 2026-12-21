@@ -116,6 +116,29 @@ def validate_generator_category_hydro(tables: Mapping[str, TabularSource]) -> No
     )
 
 
+def read_validated_table(run_path: Path, validator: str, *inputs: str) -> TabularSource:
+    """Read the native inputs and run the configured validation on its production table."""
+    config_path = ReEDSConfig.package_config_path()
+    store = DataStore(path=run_path)
+    store.load_file_mapping(config_path / "file_mapping.json")
+    check = store[validator]
+    assert check.source is not None
+    reader = DataReader()
+    sources = reader.read_data_files(
+        [store[name] for name in inputs],
+        folder_path=run_path,
+        placeholders={"solve_year_rows": [{"solve_year": 2032}]},
+    )
+    tables = assemble_tables(
+        sources,
+        mapping_path=config_path / "table_mapping.json",
+        backend=PolarsTabularBackend(),
+        table_names=[check.source],
+    )
+    reader.read_data_files([check], folder_path=run_path, initial_sources=tables)
+    return tables[check.source]
+
+
 def update_csv_source(records: list[dict[str, Any]], name: str, relative_path: str) -> None:
     source = next(record for record in records if record["name"] == name)
     source["relative_fpath"] = relative_path
@@ -168,32 +191,21 @@ def test_generator_heat_rate_table_accepts_hdf_and_csv_value_casing(
             "i,v,r,t,value\nGas-CC,init-1,p1,2032,12.5\n", encoding="utf-8"
         )
 
-    table_records = load_records(config_path / "table_mapping.json")
-    table_by_name = {record["name"]: record for record in table_records}
-    heat_table = copy.deepcopy(table_by_name["generator_heat_rate"])
-    selector = heat_table["operations"][0]
-    fallback_name = selector["sources"][-1]
-    table_mapping_path = tmp_path / "table_mapping.json"
-    write_records(
-        table_mapping_path,
-        [
-            copy.deepcopy(table_by_name[fallback_name]),
-            copy.deepcopy(table_by_name["generator_selected_solve_years"]),
-            heat_table,
-        ],
-    )
-
-    sources = DataReader().read_and_assemble_sources(
+    sources = DataReader().read_data_files(
         [DataFile.model_validate(heat_rate), DataFile.model_validate(solve_years)],
         folder_path=tmp_path,
-        mapping_path=table_mapping_path,
-        backend=PolarsTabularBackend(),
         placeholders={"solve_year_rows": [{"solve_year": 2032}]},
+    )
+    tables = assemble_tables(
+        sources,
+        mapping_path=config_path / "table_mapping.json",
+        backend=PolarsTabularBackend(),
+        table_names=["generator_heat_rate"],
     )
 
     assert "value" in sources["heat_rate"].fields()
     assert "Value" not in sources["heat_rate"].fields()
-    assert list(sources["generator_heat_rate"].iter_rows()) == [
+    assert list(tables["generator_heat_rate"].iter_rows()) == [
         {"technology": "gas-cc", "vintage": "init-1", "region": "p1", "year": 2032, "heat_rate": 12.5}
     ]
 
@@ -424,8 +436,8 @@ def test_parser_uses_configured_generator_sources_and_field_mapping(
     run_path, config_path = prepare_case(reeds_run_path, tmp_path)
     outputs = run_path / "outputs"
     inputs = run_path / "inputs_case"
-    (outputs / "cap_ivrt.csv").write_text(
-        "i,v,r,t,Value,fuel_type\nGas-CC,init-1,p1,2032,100,gas\n", encoding="utf-8"
+    (outputs / "cap_icvrt.csv").write_text(
+        "i,c,v,r,t,Value,fuel_type\nGas-CC,0,init-1,p1,2032,100,gas\n", encoding="utf-8"
     )
     (outputs / "heat-rate-selected.csv").write_text(
         "i,v,r,t,Value\nGas-CC,init-1,p1,2032,123456\n", encoding="utf-8"
@@ -484,8 +496,8 @@ def test_category_and_exclusion_overrides_control_generator_outputs(
     reeds_run_path: Path, tmp_path: Path
 ) -> None:
     run_path, config_path = prepare_case(reeds_run_path, tmp_path)
-    (run_path / "outputs" / "cap_ivrt.csv").write_text(
-        "i,v,r,t,Value\nGas-CC,init-1,p1,2032,100\nGas-CT,init-1,p1,2032,50\n",
+    (run_path / "outputs" / "cap_icvrt.csv").write_text(
+        "i,c,v,r,t,Value\nGas-CC,0,init-1,p1,2032,100\nGas-CT,0,init-1,p1,2032,50\n",
         encoding="utf-8",
     )
     defaults_path = config_path / "defaults.json"
@@ -584,36 +596,13 @@ def test_renewable_profiles_are_assembled_from_real_hdf5_headers(tmp_path: Path)
         assert isinstance(timestamp, datetime)
         profile_years.add(timestamp.year)
     assert profile_years == {2012, 2013}
-    table_records = load_records(config_path / "table_mapping.json")
-    mapping = [record for record in table_records if record["name"] == "renewable_profiles"]
-    assert len(mapping) == 1, "The parser-ready renewable profile table must be configured"
-    assert mapping[0]["source"] == "renewable_profiles_wide"
-    assert mapping[0]["operations"][:3] == [
-        {
-            "operation": "datetime_part",
-            "column": "datetime",
-            "part": "year",
-            "output": "profile_weather_year",
-        },
-        {
-            "operation": "filter",
-            "column": "profile_weather_year",
-            "comparison": "equals",
-            "value": "{primary_weather_year}",
-        },
-        {"operation": "head", "n": 8760},
-    ]
-    mapping_path = tmp_path / "renewable-table-mapping.json"
-    write_records(mapping_path, mapping)
-
-    tables = assemble_tables(
+    profiles = assemble_tables(
         sources,
-        mapping_path=mapping_path,
+        mapping_path=config_path / "table_mapping.json",
         backend=PolarsTabularBackend(),
         placeholders={"primary_weather_year": 2012},
-    )
-
-    profiles = tables["renewable_profiles"]
+        table_names=["renewable_profiles"],
+    )["renewable_profiles"]
     rows = list(profiles.iter_rows())
     assert profiles.fields() == ["capacity_factor", "datetime", "region", "resource_class", "technology"]
     assert [(row["datetime"], row["region"], row["resource_class"], row["technology"]) for row in rows] == [
@@ -670,22 +659,9 @@ def test_renewable_profile_keeps_sparse_timestamp_at_year_end(tmp_path: Path) ->
     ]
 
 
-def test_renewable_profile_keys_keep_owner_labels_and_all_matching_owners(tmp_path: Path) -> None:
-    config_path = ReEDSConfig.package_config_path()
-    records = load_records(config_path / "table_mapping.json")
-    names = {"renewable_profile_keys", "renewable_profile_owner_keys", "renewable_profile_owner_rows"}
-    mapping_path = tmp_path / "renewable-table-mapping.json"
-    write_records(mapping_path, [record for record in records if record["name"] in names])
+def test_renewable_profile_keys_keep_owner_labels_and_all_matching_owners() -> None:
     backend = PolarsTabularBackend()
-    profiles = pl.DataFrame(
-        {
-            "technology": ["WIND-OFS-FIXED"],
-            "resource_class": ["1"],
-            "region": ["OaA"],
-            "datetime": [datetime(2012, 1, 1)],
-            "capacity_factor": [0.5],
-        }
-    )
+    profiles = pl.DataFrame({"datetime": [datetime(2012, 1, 1)], "WIND-OFS-FIXED|1|OaA": [0.5]})
     owners = pl.DataFrame(
         {
             "technology": ["Wind-ofs-fixed", "wind-ofs-fixed", "wind-ofs-fixed"],
@@ -699,12 +675,12 @@ def test_renewable_profile_keys_keep_owner_labels_and_all_matching_owners(tmp_pa
         }
     )
     tables = assemble_tables(
-        {
-            "renewable_profiles": TabularSource(profiles.lazy(), backend),
-            "generator_emission_owner_rows": TabularSource(owners.lazy(), backend),
-        },
-        mapping_path=mapping_path,
+        {"renewable_profiles_wide": TabularSource(profiles.lazy(), backend)},
+        mapping_path=ReEDSConfig.package_config_path() / "table_mapping.json",
         backend=backend,
+        initial_tables={"generator_emission_owner_rows": TabularSource(owners.lazy(), backend)},
+        placeholders={"primary_weather_year": 2012},
+        table_names=["renewable_profile_owner_rows"],
     )
     rows = list(tables["renewable_profile_owner_rows"].iter_rows())
     assert [
@@ -1142,18 +1118,12 @@ def test_hydro_adjustment_native_input_preserves_optional_availability(
         input_dir.mkdir()
         (input_dir / "hydcapadj.csv").write_text(contents, encoding="utf-8")
 
-    table_records = load_records(config_path / "table_mapping.json")
-    table_by_name = {record["name"]: record for record in table_records}
-    selection = copy.deepcopy(table_by_name["hydro_capacity_adjustment_selected"])
-    fallback_name = selection["operations"][0]["fallback"]
-    table_mapping_path = tmp_path / "table_mapping.json"
-    write_records(table_mapping_path, [copy.deepcopy(table_by_name[fallback_name]), selection])
-
-    sources = DataReader().read_and_assemble_sources(
-        [DataFile.model_validate(native_record)],
-        folder_path=tmp_path,
-        mapping_path=table_mapping_path,
+    sources = DataReader().read_data_files([DataFile.model_validate(native_record)], folder_path=tmp_path)
+    tables = assemble_tables(
+        sources,
+        mapping_path=config_path / "table_mapping.json",
         backend=PolarsTabularBackend(),
+        table_names=["hydro_capacity_adjustment_selected"],
     )
 
     native = sources["hydro_capacity_adjustment_input"]
@@ -1162,7 +1132,7 @@ def test_hydro_adjustment_native_input_preserves_optional_availability(
     assert native.fields() == ["technology", "month", "region", "capacity_adjustment"]
     if availability is SourceAvailability.ABSENT:
         assert native.absent_inputs == frozenset({"hydro_capacity_adjustment_input"})
-    selected_source = sources["hydro_capacity_adjustment_selected"]
+    selected_source = tables["hydro_capacity_adjustment_selected"]
     assert isinstance(selected_source, TabularSource)
     assert selected_source.availability is SourceAvailability.PRESENT
     assert selected_source.absent_inputs == frozenset()
@@ -1172,49 +1142,18 @@ def test_hydro_adjustment_native_input_preserves_optional_availability(
 
 def test_hydro_adjustment_month_validation_rejects_invalid_selected_rows(tmp_path: Path) -> None:
     """Retain the hydro adjustment month-abbreviation assertion after native normalization."""
-    config_path = ReEDSConfig.package_config_path()
-    records = load_records(config_path / "file_mapping.json")
-    selected = [
-        DataFile.model_validate(record)
-        for record in records
-        if record["name"] in {"hydro_capacity_adjustment_input", "hydro_capacity_adjustment_month_validation"}
-    ]
-    table_records = load_records(config_path / "table_mapping.json")
-    table_by_name = {record["name"]: record for record in table_records}
-    hydro_selection = copy.deepcopy(table_by_name["hydro_capacity_adjustment_selected"])
-    fallback_name = hydro_selection["operations"][0]["fallback"]
-    table_mapping_path = tmp_path / "table_mapping.json"
-    write_records(
-        table_mapping_path,
-        [copy.deepcopy(table_by_name[fallback_name]), hydro_selection],
-    )
     input_dir = tmp_path / "inputs_case"
     input_dir.mkdir()
     (input_dir / "hydcapadj.csv").write_text("*i,month,r,value\nhydED,january,p1,0.95\n", encoding="utf-8")
 
     with pytest.raises(ReaderError, match="Hydro inputs must use month abbreviations JAN through DEC"):
-        DataReader().read_and_assemble_sources(
-            selected,
-            folder_path=tmp_path,
-            mapping_path=table_mapping_path,
-            backend=PolarsTabularBackend(),
+        read_validated_table(
+            tmp_path, "hydro_capacity_adjustment_month_validation", "hydro_capacity_adjustment_input"
         )
 
 
 def test_hydro_month_validation_rejects_invalid_selected_rows(tmp_path: Path) -> None:
     """Retain the hydro month-abbreviation assertion after table assembly."""
-    config_path = ReEDSConfig.package_config_path()
-    file_records = load_records(config_path / "file_mapping.json")
-    records = {
-        record["name"]: record
-        for record in file_records
-        if record["name"] in {"hydro_cf_input", "hydro_cf_month_validation", "requested_solve_year_rows"}
-    }
-    table_records = load_records(config_path / "table_mapping.json")
-    table_mapping_path = tmp_path / "table_mapping.json"
-    write_records(
-        table_mapping_path, [next(record for record in table_records if record["name"] == "hydro_cf")]
-    )
     input_dir = tmp_path / "inputs_case"
     input_dir.mkdir()
     (input_dir / "hydcf.csv").write_text(
@@ -1223,29 +1162,13 @@ def test_hydro_month_validation_rejects_invalid_selected_rows(tmp_path: Path) ->
     )
 
     with pytest.raises(ReaderError, match="Hydro inputs must use month abbreviations JAN through DEC"):
-        DataReader().read_and_assemble_sources(
-            [DataFile.model_validate(record) for record in records.values()],
-            folder_path=tmp_path,
-            mapping_path=table_mapping_path,
-            backend=PolarsTabularBackend(),
-            placeholders={"solve_year_rows": [{"solve_year": 2032}]},
+        read_validated_table(
+            tmp_path, "hydro_cf_month_validation", "hydro_cf_input", "requested_solve_year_rows"
         )
 
 
 def test_hydro_month_validation_ignores_unrequested_solve_years(tmp_path: Path) -> None:
     """Preserve filtering before validation for malformed rows outside requested years."""
-    config_path = ReEDSConfig.package_config_path()
-    file_records = load_records(config_path / "file_mapping.json")
-    records = {
-        record["name"]: record
-        for record in file_records
-        if record["name"] in {"hydro_cf_input", "hydro_cf_month_validation", "requested_solve_year_rows"}
-    }
-    table_records = load_records(config_path / "table_mapping.json")
-    table_mapping_path = tmp_path / "table_mapping.json"
-    write_records(
-        table_mapping_path, [next(record for record in table_records if record["name"] == "hydro_cf")]
-    )
     input_dir = tmp_path / "inputs_case"
     input_dir.mkdir()
     (input_dir / "hydcf.csv").write_text(
@@ -1253,15 +1176,11 @@ def test_hydro_month_validation_ignores_unrequested_solve_years(tmp_path: Path) 
         encoding="utf-8",
     )
 
-    sources = DataReader().read_and_assemble_sources(
-        [DataFile.model_validate(record) for record in records.values()],
-        folder_path=tmp_path,
-        mapping_path=table_mapping_path,
-        backend=PolarsTabularBackend(),
-        placeholders={"solve_year_rows": [{"solve_year": 2032}]},
+    table = read_validated_table(
+        tmp_path, "hydro_cf_month_validation", "hydro_cf_input", "requested_solve_year_rows"
     )
 
-    assert list(sources["hydro_cf"].iter_rows()) == [
+    assert list(table.iter_rows()) == [
         {"technology": "hyded", "region": "p1", "solve_year": 2032, "month": "jan", "hydro_cf": 0.1}
     ]
 
@@ -1511,15 +1430,15 @@ def test_renewable_profile_attaches_to_a_matched_thermal_category_override(
 ) -> None:
     run_path, config_path = prepare_case(reeds_run_path, tmp_path)
     outputs = run_path / "outputs"
-    (outputs / "cap_ivrt.csv").write_text(
-        "i,v,r,t,Value,fuel_type\nGas-CC,init-1,p1,2032,100,gas\n", encoding="utf-8"
+    (outputs / "cap_icvrt.csv").write_text(
+        "i,c,v,r,t,Value,fuel_type\nGas-CC,0,init-1,p1,2032,100,gas\n", encoding="utf-8"
     )
     (outputs / "heat-rate-renewable.csv").write_text(
         "i,v,r,t,Value\nGas-CC,init-1,p1,2032,10\n", encoding="utf-8"
     )
     write_renewable_profile(
         run_path / "inputs_case" / "recf.h5",
-        columns=["gas-cc|p1"],
+        columns=["gas-cc|0|p1"],
         values=np.full((8760, 1), 0.5),
     )
 
@@ -1558,7 +1477,9 @@ def test_storage_source_override_keeps_duration_and_energy_cost_mapping(
 ) -> None:
     run_path, config_path = prepare_case(reeds_run_path, tmp_path)
     outputs = run_path / "outputs"
-    (outputs / "cap_ivrt.csv").write_text("i,v,r,t,Value\nbattery_4,init-1,p1,2032,100\n", encoding="utf-8")
+    (outputs / "cap_icvrt.csv").write_text(
+        "i,c,v,r,t,Value\nbattery_4,0,init-1,p1,2032,100\n", encoding="utf-8"
+    )
     (outputs / "storage-duration-selected.csv").write_text("i,value\nbattery_4,5\n", encoding="utf-8")
     (outputs / "cost_cap.csv").write_text("i,t,Value\nbattery_4,2032,200\n", encoding="utf-8")
     (outputs / "cost_cap_energy.csv").write_text("i,t,Value\nbattery_4,2032,30\n", encoding="utf-8")
@@ -1593,7 +1514,7 @@ def test_storage_source_override_keeps_duration_and_energy_cost_mapping(
 def test_parser_uses_configured_biofuel_price_mapping(reeds_run_path: Path, tmp_path: Path) -> None:
     run_path, config_path = prepare_case(reeds_run_path, tmp_path)
     outputs = run_path / "outputs"
-    (outputs / "cap_ivrt.csv").write_text("i,v,r,t,Value\nGas-CC,init-1,p1,2032,100\n", encoding="utf-8")
+    (outputs / "cap_icvrt.csv").write_text("i,c,v,r,t,Value\nGas-CC,0,init-1,p1,2032,100\n", encoding="utf-8")
     (outputs / "heat_rate.csv").write_text("i,v,r,t,Value\nGas-CC,init-1,p1,2032,10\n", encoding="utf-8")
     (outputs / "fuel2tech.csv").write_text("f,i,Value\nbiomass,Gas-CC,True\n", encoding="utf-8")
     (outputs / "fuel_price.csv").write_text("i,r,t,Value\n", encoding="utf-8")
@@ -1819,7 +1740,7 @@ def test_generator_lookup_tables_keep_first_per_baseline_key() -> None:
         (
             "generator_cf_adjustment",
             "renewable_cf_adjustment",
-            {"i": "Gas-CC", "v": "init-1", "t": 2032},
+            {"i": "wind-ons", "c": "1", "v": "new1", "t": 2032},
             "t",
             "value",
             "capacity_factor_adjustment",
@@ -2048,89 +1969,7 @@ def test_load_profile_validation_preparation_is_table_owned() -> None:
     )
 
 
-def test_optional_source_precedence_is_declared_in_table_mapping() -> None:
-    """Keep all former source selectors in the ordered generic table graph."""
-    config_path = ReEDSConfig.package_config_path()
-    file_records = load_records(config_path / "file_mapping.json")
-    table_records = load_records(config_path / "table_mapping.json")
-
-    assert all("source_selection" not in record for record in file_records)
-    first_present = {
-        record["name"]: record["operations"][0]["sources"]
-        for record in table_records
-        if record.get("operations") and record["operations"][0]["operation"] == "first_present"
-    }
-    assert len(first_present) == 26
-    assert first_present["generator_fom_class_delta"] == [
-        "fom_cost_class_delta",
-        "empty_fom_class_delta_rows",
-    ]
-    assert first_present["generator_capital_class_delta"] == [
-        "capital_cost_class_delta",
-        "empty_capital_class_delta_rows",
-    ]
-    assert first_present["transmission_capacity_selected"] == [
-        "transmission_capacity",
-        "transmission_capacity_empty",
-    ]
-    assert first_present["transmission_losses_selected"] == [
-        "transmission_losses",
-        "transmission_losses_empty",
-    ]
-    assert first_present["reserve_percentages_selected_rows"] == [
-        "reserve_percentages",
-        "reserve_percentages_default",
-    ]
-    assert first_present["reserve_cost_summary"] == [
-        "reserve_costs_default",
-        "reserve_costs_market",
-        "empty_reserve_cost_rows",
-    ]
-
-    hydro_selection = next(
-        record for record in table_records if record["name"] == "hydro_capacity_adjustment_selected"
-    )
-    assert hydro_selection["operations"][0] == {
-        "operation": "first_nonempty",
-        "sources": ["hydro_capacity_adjustment_input"],
-        "fallback": "empty_hydro_capacity_adjustment_rows",
-    }
-
-
-def test_hierarchy_nonempty_validation_uses_table_aggregation() -> None:
-    """Keep hierarchy counting in the table graph and the existing check as an assertion."""
-    config_path = ReEDSConfig.package_config_path()
-    file_records = load_records(config_path / "file_mapping.json")
-    table_records = load_records(config_path / "table_mapping.json")
-    validator = next(record for record in file_records if record["name"] == "hierarchy_required")
-    table = next(record for record in table_records if record["name"] == "hierarchy_nonempty_count")
-
-    assert validator["source"] == "hierarchy_nonempty_count"
-    assert [step["op"] for step in validator["proc_spec"]["steps"]] == ["assert"]
-    assert table["operations"] == [
-        {
-            "operation": "group_by",
-            "columns": [],
-            "aggregate": [{"operation": "count", "column": "region_id", "output": "region_count"}],
-        }
-    ]
-
-
 def test_hierarchy_nonempty_validation_rejects_empty_native_input(tmp_path: Path) -> None:
-    """A prepared global count still rejects a real empty hierarchy file."""
-    config_path = ReEDSConfig.package_config_path()
-    file_records = load_records(config_path / "file_mapping.json")
-    table_records = load_records(config_path / "table_mapping.json")
-    data_files = [
-        DataFile.model_validate(record)
-        for record in file_records
-        if record["name"] in {"hierarchy", "hierarchy_required"}
-    ]
-    table_mapping_path = tmp_path / "table_mapping.json"
-    write_records(
-        table_mapping_path,
-        [next(record for record in table_records if record["name"] == "hierarchy_nonempty_count")],
-    )
     input_folder = tmp_path / "inputs_case"
     input_folder.mkdir()
     columns = [
@@ -2149,76 +1988,15 @@ def test_hierarchy_nonempty_validation_rejects_empty_native_input(tmp_path: Path
     ]
     (input_folder / "hierarchy.csv").write_text(",".join(columns) + "\n", encoding="utf-8")
 
-    with pytest.raises(ReaderError):
-        DataReader().read_and_assemble_sources(
-            data_files,
-            folder_path=tmp_path,
-            mapping_path=table_mapping_path,
-            backend=PolarsTabularBackend(),
-        )
+    with pytest.raises(ReaderError, match="hierarchy_required"):
+        read_validated_table(tmp_path, "hierarchy_required", "hierarchy")
 
 
-def test_generator_capacity_count_assert_uses_table_aggregation() -> None:
-    """Keep the nonempty generator-capacity check as validation over a generic count table."""
-    config_path = ReEDSConfig.package_config_path()
-    file_records = load_records(config_path / "file_mapping.json")
-    table_records = load_records(config_path / "table_mapping.json")
-    validator = next(record for record in file_records if record["name"] == "generator_capacity_count")
-    count_table = next(record for record in table_records if record["name"] == "generator_capacity_row_count")
-
-    assert validator["source"] == "generator_capacity_row_count"
-    assert [step["op"] for step in validator["proc_spec"]["steps"]] == ["assert"]
-    assert count_table["operations"] == [
-        {
-            "operation": "group_by",
-            "columns": [],
-            "aggregate": [{"operation": "count", "column": "technology", "output": "technology_count"}],
-        }
-    ]
-
-
-def test_fom_solve_year_coverage_uses_table_aggregation() -> None:
-    """Keep FOM year reduction in tables while preserving its configured-year assertion."""
-    config_path = ReEDSConfig.package_config_path()
-    file_records = load_records(config_path / "file_mapping.json")
-    table_records = load_records(config_path / "table_mapping.json")
-    validator = next(record for record in file_records if record["name"] == "fom_solve_year_coverage")
-    count_table = next(record for record in table_records if record["name"] == "fom_solve_year_count")
-
-    assert validator["source"] == "fom_solve_year_count"
-    assert [step["op"] for step in validator["proc_spec"]["steps"]] == ["assert"]
-    assert count_table["operations"] == [
-        {"operation": "unique", "columns": ["year"], "keep": "first"},
-        {
-            "operation": "group_by",
-            "columns": [],
-            "aggregate": [{"operation": "count", "column": "year", "output": "year_count"}],
-        },
-    ]
-
-
-def test_fom_psh_scalar_validation_uses_table_aggregation() -> None:
-    """Keep scalar filtering/counting in the table graph and retain its assertions."""
-    config_path = ReEDSConfig.package_config_path()
-    file_records = load_records(config_path / "file_mapping.json")
-    table_records = load_records(config_path / "table_mapping.json")
-    validator = next(record for record in file_records if record["name"] == "fom_psh_scalar_validation")
-    scalar_table = next(record for record in table_records if record["name"] == "fom_psh_scalar_cardinality")
-
-    assert validator["source"] == "fom_psh_scalar_cardinality"
-    assert [step["op"] for step in validator["proc_spec"]["steps"]] == ["assert", "assert"]
-    assert scalar_table["operations"] == [
-        {"operation": "filter", "column": "parameter", "comparison": "equals", "value": "cost_fom_psh"},
-        {"operation": "cast", "column": "value", "dtype": "float64"},
-        {
-            "operation": "group_by",
-            "columns": [],
-            "aggregate": [
-                {"operation": "first", "column": "value", "output": "psh_fom_cost"},
-                {"operation": "count", "column": "parameter", "output": "scalar_count"},
-            ],
-        },
-    ]
+def test_capacity_must_include_the_requested_year(reeds_run_path: Path, tmp_path: Path) -> None:
+    run_path, config_path = prepare_case(reeds_run_path, tmp_path)
+    (run_path / "outputs/cap_icvrt.csv").write_text("i,c,v,r,t,Value\nwind-ons,1,new1,p1,2030,10\n")
+    with pytest.raises(PluginError, match="generator_capacity_count"):
+        run_parser(run_path, config_path)
 
 
 @pytest.mark.parametrize(
@@ -2237,66 +2015,16 @@ def test_fom_psh_scalar_validation_uses_table_aggregation() -> None:
 def test_fom_psh_scalar_cardinality_validates_real_input_rows(
     tmp_path: Path, rows: str, expected_error: bool
 ) -> None:
-    """Validate the scalar count and value using a real source and table assembly."""
-    config_path = ReEDSConfig.package_config_path()
-    file_records = load_records(config_path / "file_mapping.json")
-    table_records = load_records(config_path / "table_mapping.json")
-    data_files = [
-        DataFile.model_validate(record)
-        for record in file_records
-        if record["name"] in {"fom_scalars", "fom_psh_scalar_validation"}
-    ]
     input_folder = tmp_path / "inputs_case"
     input_folder.mkdir()
     (input_folder / "scalars.csv").write_text(rows, encoding="utf-8")
-    table_mapping_path = tmp_path / "table_mapping.json"
-    write_records(
-        table_mapping_path,
-        [next(record for record in table_records if record["name"] == "fom_psh_scalar_cardinality")],
-    )
-
     if expected_error:
-        with pytest.raises(ReaderError):
-            DataReader().read_and_assemble_sources(
-                data_files,
-                folder_path=tmp_path,
-                mapping_path=table_mapping_path,
-                backend=PolarsTabularBackend(),
-            )
+        with pytest.raises(ReaderError, match="fom_psh_scalar_validation"):
+            read_validated_table(tmp_path, "fom_psh_scalar_validation", "fom_scalars")
         return
 
-    sources = DataReader().read_and_assemble_sources(
-        data_files,
-        folder_path=tmp_path,
-        mapping_path=table_mapping_path,
-        backend=PolarsTabularBackend(),
-    )
-
-    assert list(sources["fom_psh_scalar_cardinality"].iter_rows()) == [
-        {"psh_fom_cost": 13030.0, "scalar_count": 1}
-    ]
-
-
-def test_fom_switch_cardinality_uses_table_aggregation() -> None:
-    """Keep duplicate-switch counting in the table graph and retain its assertion."""
-    config_path = ReEDSConfig.package_config_path()
-    file_records = load_records(config_path / "file_mapping.json")
-    table_records = load_records(config_path / "table_mapping.json")
-    validator = next(record for record in file_records if record["name"] == "fom_switch_cardinality")
-    grouped_switches = next(record for record in table_records if record["name"] == "fom_switches_by_name")
-
-    assert validator["source"] == "fom_switches_by_name"
-    assert [step["op"] for step in validator["proc_spec"]["steps"]] == ["assert"]
-    assert grouped_switches["operations"] == [
-        {
-            "operation": "group_by",
-            "columns": ["parameter"],
-            "aggregate": [
-                {"operation": "last", "column": "value", "output": "value"},
-                {"operation": "count", "column": "parameter", "output": "switch_count"},
-            ],
-        }
-    ]
+    table = read_validated_table(tmp_path, "fom_psh_scalar_validation", "fom_scalars")
+    assert list(table.iter_rows()) == [{"psh_fom_cost": 13030.0, "scalar_count": 1}]
 
 
 @pytest.mark.parametrize(
@@ -2309,44 +2037,16 @@ def test_fom_switch_cardinality_uses_table_aggregation() -> None:
 def test_fom_switch_cardinality_validates_real_input_rows(
     tmp_path: Path, rows: str, expected_error: bool
 ) -> None:
-    """Validate switch cardinality after table aggregation from a real switches CSV."""
-    config_path = ReEDSConfig.package_config_path()
-    file_records = load_records(config_path / "file_mapping.json")
-    table_records = load_records(config_path / "table_mapping.json")
-    data_files = [
-        DataFile.model_validate(record)
-        for record in file_records
-        if record["name"] in {"fom_switches", "fom_switch_cardinality"}
-    ]
     input_folder = tmp_path / "inputs_case"
     input_folder.mkdir()
     (input_folder / "switches.csv").write_text(rows, encoding="utf-8")
-    table_mapping_path = tmp_path / "table_mapping.json"
-    write_records(
-        table_mapping_path,
-        [next(record for record in table_records if record["name"] == "fom_switches_by_name")],
-    )
-
     if expected_error:
         with pytest.raises(ReaderError, match="Duplicate FOM switch values are not allowed"):
-            DataReader().read_and_assemble_sources(
-                data_files,
-                folder_path=tmp_path,
-                mapping_path=table_mapping_path,
-                backend=PolarsTabularBackend(),
-            )
+            read_validated_table(tmp_path, "fom_switch_cardinality", "fom_switches")
         return
 
-    sources = DataReader().read_and_assemble_sources(
-        data_files,
-        folder_path=tmp_path,
-        mapping_path=table_mapping_path,
-        backend=PolarsTabularBackend(),
-    )
-
-    assert list(sources["fom_switches_by_name"].iter_rows()) == [
-        {"parameter": "gsw_upgrades", "value": "1", "switch_count": 1}
-    ]
+    table = read_validated_table(tmp_path, "fom_switch_cardinality", "fom_switches")
+    assert list(table.iter_rows()) == [{"parameter": "gsw_upgrades", "value": "1", "switch_count": 1}]
 
 
 @pytest.mark.parametrize(

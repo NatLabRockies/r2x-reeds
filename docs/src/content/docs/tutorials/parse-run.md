@@ -28,8 +28,9 @@ Target conversion is a later step performed by [R2X translation plugins](https:/
 Complete [installation](/r2x-reeds/getting-started/installation/),
 [environment setup](/r2x-reeds/getting-started/environment/) and
 [verification](/r2x-reeds/getting-started/verify/). Keep that environment active and
-work in your empty `reeds-example` directory. The examples use the public parser
-lifecycle and the `r2x-core` dependency specified by this checkout.
+work in your empty `reeds-example` directory. Use a version of `r2x-reeds` that
+reads `cap_icvrt` and `r2x-core` 1.0 or later. If the published package still
+expects `cap_ivrt`, use the [source checkout](/r2x-reeds/contributors/#source-checkout).
 
 ## Download sample data separately
 
@@ -44,12 +45,12 @@ mkdir -p inputs
 
 ```bash
 curl -fL \
-  https://raw.githubusercontent.com/NatLabRockies/r2x-reeds/86db7099fd409cff64f96e51b09a32a010b13cf5/tests/data/test_Pacific.zip \
+  https://raw.githubusercontent.com/NatLabRockies/r2x-reeds/5c1f0298a6acd4d5c51bc070d6ca8e2edf50b0ee/tests/data/test_Pacific.zip \
   -o inputs/test_Pacific.zip
 ```
 
-The archive is about 30 MB and extracts to roughly 62 MB. Extract it for the parser,
-which normalizes older inputs in memory without modifying them:
+The archive is about 30 MB. It contains the reduced Pacific fixture adapted to
+class-indexed inputs, including operating costs and a vintage map. Extract it:
 
 ```bash
 python -m zipfile -e inputs/test_Pacific.zip tutorial-inputs
@@ -64,20 +65,6 @@ ls tutorial-inputs/test_Pacific
 Expect `meta.csv`, `inputs_case/` and `outputs/`. Run the remaining commands from
 `reeds-example/` with the environment active. The data-store path must point to
 this run root, not just `outputs/`.
-
-Current parser builds also read operating-cost inputs omitted from the reduced
-Pacific archive. From `reeds-example/`, download these seven small CSVs from the
-same verified source used by the parser tests. This updates only the extracted
-working copy:
-
-```bash
-(for dataset in plantcharout hyd_fom scalars switches hintage_data upgrade_link tech-subset-table; do
-  curl -fL "https://raw.githubusercontent.com/NatLabRockies/r2x-reeds/86db7099fd409cff64f96e51b09a32a010b13cf5/tests/data/test_Upgrader/inputs_case/${dataset}.csv" -o "tutorial-inputs/test_Pacific/inputs_case/${dataset}.csv" || exit 1
-done)
-```
-
-Expect seven successful downloads. These files supply FOM and technology inputs.
-Keep them with the extracted run before parsing.
 
 The archive contains the technology-upgrade set in `inputs_case/inputs.h5`.
 Its output reports are CSV files, while the packaged mapping expects an

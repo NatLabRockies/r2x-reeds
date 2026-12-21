@@ -93,14 +93,14 @@ Neither pair is a general deduplication mechanism.
 Choose these adjustments explicitly for your input data. They are independent,
 and neither parser flag changes installed generator capacity:
 
-- `apply_cf_adjustment=True` multiplies attached renewable `max_active_power` profiles by a capacity-weighted average `capacity_factor_adjustment`, sourced from ReEDS `cf_adj_t` for the selected solve year.
+- `apply_cf_adjustment=True` multiplies each renewable `max_active_power` profile by the capacity-weighted average of `cf_adj_t` across vintages of the same technology, resource class, region and solve year.
 - `apply_ilr_adjustment=True` multiplies PV profiles by `inverter_loading_ratio`, sourced from ReEDS `ilr`, to account for DC-based capacity-factor profiles. The current PV selection includes technology names containing `pv`, including `distpv`.
 - `scale-distpv-capacity` multiplies only the capacity of generators with technology exactly `distpv` by `1 / (1 - distloss)`. This does **not** change generation profiles for `distpv` generators and is primarily used to avoid errors from generation profiles exceeding capacity after ILR scaling. All time series remain unchanged, including already-scaled `max_active_power`.
 
 Both parser flags default to `False`. Enable them only when the source profiles
 do not already contain those adjustments and the required generator values are
 available. When both are enabled, both multipliers apply to PV profiles.
-`use_degraded_capacity` independently selects the capacity basis. See
+`generator_capacity_source` independently selects the capacity basis. See
 [configuration](/r2x-reeds/reference/configuration/#renewable-profile-adjustments)
 for the dataset mappings and ILR warning behavior.
 
@@ -135,6 +135,10 @@ dictionary takes precedence. Lookup tries generator name, then technology, then
 category. `pcm_defaults_override=False` fills only missing/null fields; `True`
 intentionally replaces existing values. Unknown model fields are not applied,
 and an unmatched generator can be skipped.
+
+The packaged `pcm_defaults.json` uses zero additional forced and planned outage
+rates for `wind-ofs-fixed` and `wind-ofs-floating`. ReEDS already includes
+[wind outages in hourly capacity factors](https://github.com/ReEDS-Model/ReEDS/blob/a6183355699d35b7f8410002d49a034ff516bc36/docs/source/model_documentation.md#L1629).
 
 For the runnable base profile below, create `policy/pcm-defaults.json`:
 

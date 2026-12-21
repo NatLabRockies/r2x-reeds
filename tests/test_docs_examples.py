@@ -131,10 +131,10 @@ def test_tutorial_pins_the_current_fixture_archive() -> None:
     """The published ZIP must be the same tracked archive used by console tests."""
     import subprocess
 
-    revision = "86db7099fd409cff64f96e51b09a32a010b13cf5"
+    revision = "5c1f0298a6acd4d5c51bc070d6ca8e2edf50b0ee"
     archive = "tests/data/test_Pacific.zip"
     root = DOCS.parents[3]
-    expected = "c610f6045df78ec21d61733dcae23ef4c01155be"
+    expected = "f7d976e0276e803272c6411b766702420cba6fb1"
     actual = subprocess.check_output(["git", "hash-object", archive], cwd=root, text=True).strip()
     assert actual == expected
     assert f"/{revision}/{archive}" in TUTORIAL.read_text()

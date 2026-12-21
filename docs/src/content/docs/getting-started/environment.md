@@ -18,7 +18,7 @@ plugin in the environment that will execute it. The CLI installation path is on 
 installation page; it does not require a project checkout.
 
 The [ReEDS model](https://github.com/ReEDS-Model/ReEDS) produces the source runs.
-You need matching input/output files, a solve year and a weather year. The parser
-normalizes older inputs in memory. The [fixture tutorial](/r2x-reeds/tutorials/parse-run/)
+You need class-indexed input and output files from the same run, a solve year
+and a weather year. The [fixture tutorial](/r2x-reeds/tutorials/parse-run/)
 downloads sample data separately and requires `curl`; the wheel does not
 include those fixtures. No target-model license is needed for parsing and inspection.

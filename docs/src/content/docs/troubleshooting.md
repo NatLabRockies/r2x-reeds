@@ -63,8 +63,9 @@ regions, generators and demand before adding modifiers.
 Choose the capacity series explicitly with
 `ReEDSConfig(generator_capacity_source="degraded")` or
 `ReEDSConfig(generator_capacity_source="standard")`. These select
-`online_capacity_degraded` (HDF5 group `cap_deg_ivrt`) or `online_capacity`
-(`cap_ivrt`) respectively. Verify the selected file and group exist. A missing
+`online_capacity_degraded` (HDF5 group `cap_deg_icvrt`) or `online_capacity`
+(`cap_icvrt`) respectively. Check that the selected group includes `c` for
+resource class. Each `(i, c, v, r, t)` key must occur only once. A missing
 selected source is an input error, not a request to use the other capacity
 series. The two series need not have the same MW values.
 

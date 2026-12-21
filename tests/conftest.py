@@ -12,7 +12,6 @@ pytest_plugins = [
     "tests.fixtures.data_fixtures",
     "tests.fixtures.component_fixtures",
     "tests.fixtures.reeds_current",
-    "tests.fixtures.reeds_legacy",
 ]
 
 

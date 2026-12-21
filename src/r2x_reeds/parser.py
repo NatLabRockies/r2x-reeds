@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import json
 from collections.abc import Mapping
 from typing import Any, Self, cast
 
@@ -19,7 +18,6 @@ from r2x_core import (
     PluginContext,
     SourceAvailability,
     System,
-    TableMappingRecord,
     TabularSource,
     build_system_from_sources,
 )
@@ -37,12 +35,6 @@ from .parser_utils import (
 )
 from .plugin_config import ReEDSConfig, ReEDSDefaults
 from .upgrader.data_upgrader import ReEDSVersionDetector
-from .upgrader.legacy_inputs import (
-    legacy_table_mapping,
-    prepare_legacy_sources,
-    prepare_readonly_sources,
-    uses_legacy_capacity,
-)
 
 CONFIGURATION_GUIDANCE = (
     "To update a configuration override, copy the current package configuration "
@@ -100,8 +92,8 @@ class ReEDSParser(Plugin[ReEDSConfig]):
     """Build a ReEDS ``System`` from a configured run directory.
 
     The parser loads configuration assets, loads the file mapping when the
-    ``DataStore`` is empty, normalizes older input formats in memory, reads and
-    assembles sources, and builds domain components from parser instructions.
+    ``DataStore`` is empty, reads and assembles class-indexed sources, and
+    builds domain components from parser instructions.
     The parser does not modify run files. Configuration assets can be customized
     with ``config_path_override``.
 
@@ -129,7 +121,6 @@ class ReEDSParser(Plugin[ReEDSConfig]):
         self._generator_defaults: ReEDSDefaults | None = None
         self._instructions: list[ParserInstruction] | None = None
         self._technology_categories: dict[str, Any] = {}
-        self._legacy_resource_classes = False
 
     @classmethod
     def from_context(cls, ctx: PluginContext[ReEDSConfig]) -> Self:
@@ -176,13 +167,8 @@ class ReEDSParser(Plugin[ReEDSConfig]):
         return Ok(None)
 
     def on_upgrade(self) -> Result[System | None, Exception]:
-        """Determine the input format without modifying run files."""
+        """Read the run version without modifying its files."""
         try:
-            self._legacy_resource_classes = any(
-                uses_legacy_capacity(capacity, folder_path=self.store.folder)
-                for name in ("online_capacity", "online_capacity_degraded")
-                if (capacity := self.store.data_files.get(name)) is not None
-            )
             if self.ctx.current_version is None:
                 self.ctx.current_version = ReEDSVersionDetector().read_version(self.store.folder)
             if self.ctx.current_version is None:
@@ -294,35 +280,14 @@ class ReEDSParser(Plugin[ReEDSConfig]):
             return Err(ValueError(msg))
         table_mapping_path = self.config.config_path / "table_mapping.json"
         try:
-            reader = DataReader()
-            configured_files, readonly_sources = prepare_readonly_sources(
-                configured_files, folder_path=self.store.folder
+            sources = DataReader().read_and_assemble_sources(
+                configured_files,
+                folder_path=self.store.folder,
+                mapping_path=table_mapping_path,
+                backend=PolarsTabularBackend(),
+                placeholders=placeholders,
+                initial_sources=initial_sources,
             )
-            initial_sources.update(readonly_sources)
-            if self._legacy_resource_classes:
-                mapping = legacy_table_mapping(json.loads(table_mapping_path.read_text(encoding="utf-8")))
-                configured_files, migrated = prepare_legacy_sources(
-                    configured_files, folder_path=self.store.folder, table_mapping=mapping
-                )
-                initial_sources.update(migrated)
-                records = TypeAdapter(list[TableMappingRecord]).validate_python(mapping)
-                sources = reader.read_and_assemble_records(
-                    configured_files,
-                    records,
-                    folder_path=self.store.folder,
-                    backend=PolarsTabularBackend(),
-                    placeholders=placeholders,
-                    initial_sources=initial_sources,
-                )
-            else:
-                sources = reader.read_and_assemble_sources(
-                    configured_files,
-                    folder_path=self.store.folder,
-                    mapping_path=table_mapping_path,
-                    backend=PolarsTabularBackend(),
-                    placeholders=placeholders,
-                    initial_sources=initial_sources,
-                )
         except FileNotFoundError as error:
             if error.filename != str(table_mapping_path):
                 return Err(error)
@@ -414,19 +379,10 @@ class ReEDSParser(Plugin[ReEDSConfig]):
             & (pl.col("capacity") > 0)
             & (pl.col("capacity") >= self.config.drop_gen_capacity_threshold)
         )
-        if not self._legacy_resource_classes and not classed_builds.is_empty():
-            characteristics = table("cost_fom", required=True)
-            fom = table("generator_fom_class_delta", required=True)
-            capital = table("generator_capital_class_delta", required=True)
-            assert characteristics is not None and fom is not None and capital is not None
-            validation = validate_class_cost_adjustments(
-                classed_builds,
-                characteristics,
-                fom=fom,
-                capital=capital,
-                vintages=table("class_cost_vintages"),
-                switches=dict(switches.select(switch_column, "value").iter_rows()),
-            )
+        if not classed_builds.is_empty():
+            annual_fom = table("class_fom_costs", required=True)
+            assert annual_fom is not None
+            validation = validate_class_cost_adjustments(classed_builds, annual_fom)
             if validation.is_err():
                 raise ValueError(str(validation.unwrap_err()))
 

@@ -44,7 +44,7 @@ def resource_config(
 
 def write_generator_fixture(outputs: Path) -> None:
     """Keep generator identity/count stable while resource settings vary."""
-    (outputs / "cap_ivrt.csv").write_text("i,v,r,t,Value\nGas-CC,init-1,p1,2032,100\n")
+    (outputs / "cap_icvrt.csv").write_text("i,c,v,r,t,Value\nGas-CC,0,init-1,p1,2032,100\n")
     (outputs / "heat_rate.csv").write_text("i,v,r,t,Value\nGas-CC,init-1,p1,2032,10\n")
 
 

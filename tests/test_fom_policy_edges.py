@@ -42,13 +42,13 @@ def test_parser_validation_requires_cost_fom_for_the_solve_year(
     fom_run_path: Path, source_state: str
 ) -> None:
     path = fom_run_path / "inputs_case" / "plantcharout.csv"
-    path.write_text("*i,t,variable,value\nGas-CC,2032,fom,20081\n")
+    path.write_text("*i,c,t,variable,value\nGas-CC,0,2032,fom,20081\n")
     if source_state == "missing":
         path.unlink()
     elif source_state == "empty":
-        path.write_text("*i,t,variable,value\n")
+        path.write_text("*i,c,t,variable,value\n")
     else:
-        path.write_text("*i,t,variable,value\nGas-CC,2029,fom,20081\n")
+        path.write_text("*i,c,t,variable,value\nGas-CC,0,2029,fom,20081\n")
     config = ReEDSConfig(solve_year=2032, weather_year=2012)
     parser = ReEDSParser.from_context(PluginContext(config=config, store=current_data_store(fom_run_path)))
 
@@ -87,14 +87,13 @@ def test_missing_required_upgrade_data_reports_a_parser_error(fom_run_path: Path
         assert isinstance(captured.value.__cause__, ConfiguredGroupNotFoundError)
         assert "unitspec_upgrades" in str(captured.value.__cause__)
     else:
-        assert captured.value.__cause__ is not None
-        assert "unitspec_upgrades" in str(captured.value.__cause__)
-        assert "missing required datasets" in str(captured.value.__cause__)
+        assert isinstance(captured.value.__cause__, KeyError)
+        assert "HDF5 column dataset 'i' not found" in str(captured.value.__cause__)
 
 
 def test_cost_fom_must_cover_every_requested_solve_year(fom_run_path: Path) -> None:
     inputs = fom_run_path / "inputs_case"
-    (inputs / "plantcharout.csv").write_text("*i,t,variable,value\nGas-CC,2032,fom,20081\n")
+    (inputs / "plantcharout.csv").write_text("*i,c,t,variable,value\nGas-CC,0,2032,fom,20081\n")
     load_path = inputs / "load.h5"
     with h5py.File(load_path, "r") as source:
         columns = source["columns"][:]
@@ -160,13 +159,13 @@ def write_upgrade_inputs(
     """Prepare one controlled initial-vintage upgrade using real ReEDS files."""
     inputs = run_path / "inputs_case"
     costs = [
-        "*i,t,variable,value\n",
-        "Gas-CC,2028,fom,20081\n",
-        "Gas-CC,2032,fom,20081\n",
-        "coal-ccs_mod,2032,fom,46000\n",
+        "*i,c,t,variable,value\n",
+        "Gas-CC,0,2028,fom,20081\n",
+        "Gas-CC,0,2032,fom,20081\n",
+        "coal-ccs_mod,0,2032,fom,46000\n",
     ]
     if initial_rate is not None:
-        costs.append(f"coal-ccs_mod,2028,fom,{initial_rate}\n")
+        costs.append(f"coal-ccs_mod,0,2028,fom,{initial_rate}\n")
     (inputs / "plantcharout.csv").write_text("".join(costs))
 
     hydro_path = inputs / "hyd_fom.csv"
@@ -183,8 +182,8 @@ def write_upgrade_inputs(
     switches_path.write_text(
         switches.replace("GSw_UpgradeFOM_Nems,1", f"GSw_UpgradeFOM_Nems,{int(retrofit_enabled)}")
     )
-    with (run_path / "outputs" / "cap_ivrt.csv").open("a") as output:
-        output.write("CoalOldUns_Coal-CCS_mod,init-1,p1,2032,100\n")
+    with (run_path / "outputs" / "cap_icvrt.csv").open("a") as output:
+        output.write("CoalOldUns_Coal-CCS_mod,0,init-1,p1,2032,100\n")
     if retrofit_enabled:
         write_unitspec_upgrades_h5(inputs / "inputs.h5", ["coalolduns_coal-ccs_mod"])
 
@@ -194,7 +193,9 @@ def test_distpv_fom_is_capacity_weighted_after_source_precedence(
     reeds_config: ReEDSConfig,
 ) -> None:
     outputs = fom_run_path / "outputs"
-    (outputs / "cap_ivrt.csv").write_text("i,v,r,t,Value\ndistpv,new1,p1,2032,10\ndistpv,new2,p1,2032,30\n")
+    (outputs / "cap_icvrt.csv").write_text(
+        "i,c,v,r,t,Value\ndistpv,0,new1,p1,2032,10\ndistpv,0,new2,p1,2032,30\n"
+    )
     history_path = fom_run_path / "inputs_case" / "hintage_data.csv"
     history_path.write_text(
         "TECH,bin,r,yr,cap,wFOM,wCCS_Retro_FOM\ndistpv,new1,p1,2032,10,100,0\ndistpv,new2,p1,2032,30,200,0\n"
@@ -231,7 +232,7 @@ def test_hydro_and_storage_distinguish_zero_from_unknown(
     run_path = fom_run_path
     inputs = run_path / "inputs_case"
     (inputs / "plantcharout.csv").write_text(
-        f"*i,t,variable,value\nhyded,2032,fom,{base_rate}\nGas-CC,2032,fom,20081\n"
+        f"*i,c,t,variable,value\nhyded,0,2032,fom,{base_rate}\nGas-CC,0,2032,fom,20081\n"
     )
     hydro_path = inputs / "hyd_fom.csv"
     hydro = pl.read_csv(hydro_path)
@@ -345,12 +346,12 @@ def test_initial_upgrade_accepts_unseparated_vintage_prefix(
 ) -> None:
     """An init-prefixed vintage uses the configured characteristic-year FOM."""
     write_upgrade_inputs(fom_run_path, initial_rate=45000.0, hydro_rate=0.0, retrofit_enabled=False)
-    capacity_path = fom_run_path / "outputs" / "cap_ivrt.csv"
+    capacity_path = fom_run_path / "outputs" / "cap_icvrt.csv"
     capacity = capacity_path.read_text(encoding="utf-8")
-    original = "CoalOldUns_Coal-CCS_mod,init-1,p1,2032,100\n"
+    original = "CoalOldUns_Coal-CCS_mod,0,init-1,p1,2032,100\n"
     assert original in capacity
     capacity_path.write_text(
-        capacity.replace(original, "CoalOldUns_Coal-CCS_mod,init1,p1,2032,100\n"), encoding="utf-8"
+        capacity.replace(original, "CoalOldUns_Coal-CCS_mod,0,init1,p1,2032,100\n"), encoding="utf-8"
     )
 
     system = build_fom_system(fom_run_path, config=reeds_config)
@@ -403,7 +404,7 @@ def test_initial_upgrade_costs_use_the_configured_characteristic_source_and_year
     """A separate configured source supplies characteristic-year costs, not solve-year costs."""
     write_upgrade_inputs(fom_run_path, initial_rate=45000.0, hydro_rate=0.0, retrofit_enabled=False)
     (fom_run_path / "inputs_case" / "alternate_upgrade_costs.csv").write_text(
-        "*i,t,variable,value\ncoal-ccs_mod,2028,fom,62000\ncoal-ccs_mod,2032,fom,99999\n"
+        "*i,c,t,variable,value\ncoal-ccs_mod,0,2028,fom,62000\ncoal-ccs_mod,0,2032,fom,99999\n"
     )
     mapping = csv_file_mapping()
     initial_costs = next(item for item in mapping if item["name"] == "fom_upgrade_characteristics")

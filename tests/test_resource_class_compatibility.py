@@ -1,6 +1,5 @@
 """ReEDS resource-class input contracts."""
 
-import json
 import shutil
 from datetime import datetime
 from pathlib import Path
@@ -127,7 +126,7 @@ def test_cost_adjustments_read_the_class_and_vintage_or_year(
     assert row["technology"] == "geohydro_allkm"
     assert row["resource_class"] == "7"
     assert row["vintage" if axis == "v" else "year"] == axis_value
-    assert row["fraction_delta"] == pytest.approx(0.5)
+    assert row["fom_fraction_delta" if axis == "v" else "capital_fraction_delta"] == pytest.approx(0.5)
 
 
 def write_report(handle: h5py.File, name: str, **columns: list[str] | list[int] | list[float]) -> None:
@@ -240,16 +239,45 @@ def test_missing_class_adjustments_reject_differing_costs(
         parse_class_costs(class_cost_run)
 
 
-def test_missing_fom_adjustment_uses_all_years_of_the_build_vintage(class_cost_run: Path) -> None:
+@pytest.mark.parametrize("has_vintage_map", [True, False])
+def test_missing_fom_adjustment_uses_all_years_of_the_build_vintage(
+    class_cost_run: Path, has_vintage_map: bool
+) -> None:
     inputs = class_cost_run / "inputs_case"
-    (inputs / "ivt.csv").write_text(",2031,2032\ngeothermal,1,1\n")
+    if has_vintage_map:
+        (inputs / "ivt.csv").write_text(",2031,2032\ngeothermal,1,1\n")
     (inputs / "plantcharout.csv").write_text(
         "*i,c,t,variable,value\n"
         "geothermal,1,2031,fom,100\ngeothermal,2,2031,fom,0\n"
         "geothermal,1,2032,fom,100\ngeothermal,2,2032,fom,100\n"
     )
 
-    with pytest.raises(PluginError, match=r"cost_fom_class_frac_delta.*new1"):
+    error = "cost_fom_class_frac_delta" if has_vintage_map else "ivt.csv"
+    with pytest.raises(PluginError, match=rf"{error}.*new1"):
+        parse_class_costs(class_cost_run)
+
+
+@pytest.mark.parametrize("report", ["cost_fom_class_frac_delta", "cost_cap_class_frac_delta"])
+def test_explicit_zero_delta_cannot_mask_differing_class_costs(class_cost_run: Path, report: str) -> None:
+    with h5py.File(class_cost_run / "outputs/outputs.h5", "a") as handle:
+        write_report(
+            handle,
+            "cost_cap_class_frac_delta",
+            i=["geothermal"],
+            c=["2"],
+            t=[2032],
+            Value=[0.0 if report == "cost_cap_class_frac_delta" else 1.0],
+        )
+        write_report(
+            handle,
+            "cost_fom_class_frac_delta",
+            i=["geothermal"],
+            c=["2"],
+            v=["new1"],
+            Value=[0.0 if report == "cost_fom_class_frac_delta" else 0.5],
+        )
+
+    with pytest.raises(PluginError, match=report):
         parse_class_costs(class_cost_run)
 
 
@@ -309,6 +337,129 @@ def test_initial_capacity_needs_no_new_build_adjustments(class_cost_run: Path) -
     assert (initial.fom_cost, initial.capital_cost) == (100.0, 200.0)
 
 
+def test_zero_fom_reference_uses_the_lowest_nonzero_class(class_cost_run: Path) -> None:
+    (class_cost_run / "inputs_case/plantcharout.csv").write_text(
+        "*i,c,t,variable,value\n"
+        "geothermal,1,2032,fom,0\n"
+        "geothermal,2,2032,fom,100\n"
+        "geothermal,1,2032,capcost,200\n"
+        "geothermal,2,2032,capcost,200\n"
+    )
+
+    system = parse_class_costs(class_cost_run)
+
+    assert {
+        generator.resource_class: generator.fom_cost
+        for generator in system.get_components(ReEDSVariableGenerator)
+    } == {
+        "1": 0.0,
+        "2": 100.0,
+    }
+
+
+def test_zero_class_capital_cost_is_not_replaced_by_reference(class_cost_run: Path) -> None:
+    (class_cost_run / "inputs_case/plantcharout.csv").write_text(
+        "*i,c,t,variable,value\n"
+        "geothermal,1,2032,fom,100\n"
+        "geothermal,2,2032,fom,100\n"
+        "geothermal,1,2032,capcost,200\n"
+        "geothermal,2,2032,capcost,0\n"
+    )
+
+    system = parse_class_costs(class_cost_run)
+
+    assert {
+        generator.resource_class: generator.capital_cost
+        for generator in system.get_components(ReEDSVariableGenerator)
+    } == {"1": 200.0, "2": 0.0}
+
+
+@pytest.mark.parametrize(
+    ("vintage_columns", "vintage_row", "vintage", "expected_fom"),
+    [
+        ("2030,2031,2032", "geothermal,1,1,2", "new1", 300.0),
+        ("2031,2032,2033", "geothermal,1,1,2", "new1", 600.0),
+        ("2030,2031,2032", "geothermal,2,2,2", "new2", 400.0),
+    ],
+    ids=["multiple-vintages", "only-new1-within-run", "only-new2-within-run"],
+)
+def test_fom_class_cost_uses_reeds_vintage_cost_rule(
+    class_cost_run: Path, vintage_columns: str, vintage_row: str, vintage: str, expected_fom: float
+) -> None:
+    inputs = class_cost_run / "inputs_case"
+    (inputs / "ivt.csv").write_text(f",{vintage_columns}\n{vintage_row}\n")
+    (inputs / "plantcharout.csv").write_text(
+        "*i,c,t,variable,value\n"
+        "geothermal,1,2030,fom,100\n"
+        "geothermal,2,2030,fom,200\n"
+        "geothermal,1,2031,fom,200\n"
+        "geothermal,2,2031,fom,400\n"
+        "geothermal,1,2032,fom,300\n"
+        "geothermal,2,2032,fom,600\n"
+        "geothermal,1,2032,capcost,200\n"
+        "geothermal,2,2032,capcost,200\n"
+    )
+    with h5py.File(class_cost_run / "outputs/outputs.h5", "a") as handle:
+        handle["cap_icvrt/v"][:] = vintage.encode()
+        write_report(
+            handle,
+            "cost_fom_class_frac_delta",
+            i=["geothermal"],
+            c=["2"],
+            v=[vintage],
+            Value=[1.0],
+        )
+
+    system = parse_class_costs(class_cost_run)
+
+    class_two = next(
+        generator
+        for generator in system.get_components(ReEDSVariableGenerator)
+        if generator.resource_class == "2"
+    )
+    assert class_two.fom_cost == expected_fom
+
+
+def test_initial_capacity_ignores_new_vintage_capital_delta(class_cost_run: Path) -> None:
+    with h5py.File(class_cost_run / "outputs/outputs.h5", "a") as handle:
+        del handle["cap_icvrt"]
+        write_report(
+            handle,
+            "cap_icvrt",
+            i=["geothermal"] * 3,
+            c=["1", "2", "2"],
+            v=["new1", "init-1", "new1"],
+            r=["p1"] * 3,
+            t=[2032] * 3,
+            Value=[20.0, 5.0, 10.0],
+        )
+        write_report(
+            handle,
+            "cost_fom_class_frac_delta",
+            i=["geothermal"],
+            c=["2"],
+            v=["new1"],
+            Value=[0.5],
+        )
+        write_report(
+            handle,
+            "cost_cap_class_frac_delta",
+            i=["geothermal"],
+            c=["2"],
+            t=[2032],
+            Value=[1.0],
+        )
+
+    system = parse_class_costs(class_cost_run)
+    class_two_costs = {
+        generator.vintage: generator.capital_cost
+        for generator in system.get_components(ReEDSVariableGenerator)
+        if generator.resource_class == "2"
+    }
+
+    assert class_two_costs == {"init-1": 200.0, "new1": 400.0}
+
+
 def test_renewable_profile_labels_preserve_class_and_region() -> None:
     backend = PolarsTabularBackend()
     wide = pl.DataFrame(
@@ -344,59 +495,26 @@ def test_renewable_profile_labels_preserve_class_and_region() -> None:
     ]
 
 
-def test_renewable_profiles_match_their_class_capacity(tmp_path: Path) -> None:
-    backend = PolarsTabularBackend()
-    profiles = pl.DataFrame(
-        {
-            "technology": ["wind-ons", "wind-ons"],
-            "resource_class": ["1", "2"],
-            "region": ["P1", "P1"],
-            "datetime": [datetime(2012, 1, 1)] * 2,
-            "capacity_factor": [0.2, 0.8],
-        }
-    )
-    owners = pl.DataFrame(
-        {
-            "technology": ["wind-ons", "wind-ons"],
-            "resource_class": ["1", "2"],
-            "region": ["p1", "p1"],
-            "owner_name": ["class1", "class2"],
-            "owner_type": ["ReEDSVariableGenerator"] * 2,
-            "category": ["wind"] * 2,
-            "solve_year": [2030, 2030],
-            "capacity": [10.0, 30.0],
-        }
-    )
-    config_path = ReEDSConfig.package_config_path() / "table_mapping.json"
-    records = json.loads(config_path.read_text(encoding="utf-8"))
-    names = {"renewable_profile_keys", "renewable_profile_owner_keys", "renewable_profile_owner_rows"}
-    mapping_path = tmp_path / "profiles.json"
-    mapping_path.write_text(json.dumps([record for record in records if record["name"] in names]))
-
-    tables = assemble_tables(
-        {
-            "renewable_profiles": TabularSource(profiles.lazy(), backend),
-            "generator_emission_owner_rows": TabularSource(owners.lazy(), backend),
-        },
-        mapping_path=mapping_path,
-        backend=backend,
-    )
-
-    assert [
-        (row["owner_name"], row["value"]) for row in tables["renewable_profile_owner_rows"].iter_rows()
-    ] == [
-        ("class1", pytest.approx(2.0)),
-        ("class2", pytest.approx(24.0)),
-    ]
-
-
-@pytest.mark.parametrize("technology", ["csp1", "csp2", "csp3", "csp4"])
-def test_pcm_defaults_match_collapsed_csp_technology(technology: str) -> None:
-    system = System(name="csp-defaults")
+@pytest.mark.parametrize(
+    ("technology", "category", "forced", "planned"),
+    [
+        *((f"csp{i}", "solar", 0.013, 0.025) for i in range(1, 5)),
+        ("wind-ofs-fixed", "wind", 0.0, 0.0),
+        ("wind-ofs-floating", "wind", 0.0, 0.0),
+    ],
+)
+def test_pcm_defaults_match_collapsed_technology(
+    technology: str, category: str, forced: float, planned: float
+) -> None:
+    system = System(name="pcm-defaults")
     region = ReEDSRegion(name="p1")
     system.add_component(region)
     generator = ReEDSVariableGenerator(
-        name=f"{technology}_1_p1_2030", technology=technology, category="solar", region=region, capacity=100.0
+        name=f"{technology}_1_p1_2030",
+        technology=technology,
+        category=category,
+        region=region,
+        capacity=100.0,
     )
     system.add_component(generator)
 
@@ -406,11 +524,11 @@ def test_pcm_defaults_match_collapsed_csp_technology(technology: str) -> None:
     )
 
     assert result.is_ok()
-    assert generator.forced_outage_rate == pytest.approx(0.013)
-    assert generator.planned_outage_rate == pytest.approx(0.025)
+    assert generator.forced_outage_rate == pytest.approx(forced)
+    assert generator.planned_outage_rate == pytest.approx(planned)
 
 
-def test_class_cost_baseline_uses_the_lowest_numeric_class(tmp_path: Path) -> None:
+def test_class_cost_baseline_uses_the_lowest_numeric_class() -> None:
     backend = PolarsTabularBackend()
     costs = pl.DataFrame(
         {
@@ -421,74 +539,21 @@ def test_class_cost_baseline_uses_the_lowest_numeric_class(tmp_path: Path) -> No
             "fom_cost": ["300", "200", "100"],
         }
     )
-    years = pl.DataFrame({"solve_year": [2030]})
-    records = json.loads((ReEDSConfig.package_config_path() / "table_mapping.json").read_text())
-    names = {"requested_solve_year_keys", "cost_fom_selected", "fom_cost_lookup"}
-    mapping_path = tmp_path / "baseline-costs.json"
-    mapping_path.write_text(json.dumps([record for record in records if record["name"] in names]))
 
     tables = assemble_tables(
         {
             "cost_fom": TabularSource(costs.lazy(), backend),
-            "requested_solve_year_rows": TabularSource(years.lazy(), backend),
+            "requested_solve_year_rows": TabularSource(pl.DataFrame({"solve_year": [2030]}).lazy(), backend),
         },
-        mapping_path=mapping_path,
+        mapping_path=ReEDSConfig.package_config_path() / "table_mapping.json",
         backend=backend,
+        table_names=["fom_cost_lookup"],
     )
 
     assert next(iter(tables["fom_cost_lookup"].iter_rows()))["fom_cost"] == 100.0
 
 
-def test_class_costs_apply_the_reported_fractional_adjustments(tmp_path: Path) -> None:
-    backend = PolarsTabularBackend()
-    generators = pl.DataFrame(
-        {
-            "technology": ["geohydro_allkm"] * 2,
-            "resource_class": ["1", "2"],
-            "vintage": ["new1"] * 2,
-            "year": [2030] * 2,
-            "fom_cost": [100.0] * 2,
-            "capital_cost": [200.0] * 2,
-        }
-    )
-    fom_delta = pl.DataFrame(
-        {
-            "technology": ["geohydro_allkm"],
-            "resource_class": ["2"],
-            "vintage": ["new1"],
-            "fom_fraction_delta": [0.5],
-        }
-    )
-    capital_delta = pl.DataFrame(
-        {
-            "technology": ["geohydro_allkm"],
-            "resource_class": ["2"],
-            "year": [2030],
-            "capital_fraction_delta": [1.0],
-        }
-    )
-    records = json.loads((ReEDSConfig.package_config_path() / "table_mapping.json").read_text())
-    names = {"generator_class_cost_rows"}
-    mapping_path = tmp_path / "class-costs.json"
-    mapping_path.write_text(json.dumps([record for record in records if record["name"] in names]))
-
-    tables = assemble_tables(
-        {
-            "generator_fom_costed": TabularSource(generators.lazy(), backend),
-            "generator_fom_class_delta": TabularSource(fom_delta.lazy(), backend),
-            "generator_capital_class_delta": TabularSource(capital_delta.lazy(), backend),
-        },
-        mapping_path=mapping_path,
-        backend=backend,
-    )
-
-    assert [
-        (row["resource_class"], row["adjusted_fom_cost"], row["adjusted_capital_cost"])
-        for row in tables["generator_class_cost_rows"].iter_rows()
-    ] == [("1", 100.0, 200.0), ("2", 150.0, 400.0)]
-
-
-def test_variable_generation_keeps_classes_separate_when_aggregating_vintages(tmp_path: Path) -> None:
+def test_variable_generation_keeps_classes_separate_when_aggregating_vintages() -> None:
     backend = PolarsTabularBackend()
     rows = pl.DataFrame(
         {
@@ -513,19 +578,12 @@ def test_variable_generation_keeps_classes_separate_when_aggregating_vintages(tm
             "inverter_loading_ratio": [1.0] * 3,
         }
     )
-    records = json.loads((ReEDSConfig.package_config_path() / "table_mapping.json").read_text())
-    names = {
-        "generator_variable_categories",
-        "generator_variable_null_vintage",
-        "generator_variable_aggregate_candidates",
-        "generator_variable_aggregate_groups",
-        "generator_variable_aggregate_rows",
-    }
-    mapping_path = tmp_path / "generators.json"
-    mapping_path.write_text(json.dumps([record for record in records if record["name"] in names]))
-
     tables = assemble_tables(
-        {"generator_rows": TabularSource(rows.lazy(), backend)}, mapping_path=mapping_path, backend=backend
+        {},
+        mapping_path=ReEDSConfig.package_config_path() / "table_mapping.json",
+        backend=backend,
+        initial_tables={"generator_rows": TabularSource(rows.lazy(), backend)},
+        table_names=["generator_variable_aggregate_rows"],
     )
 
     assert [

@@ -224,7 +224,7 @@ class ReEDSConfig(PluginConfig):
         Field(
             default=False,
             description=(
-                "Derive pumped-storage duration from cap_energy_ivrt MWh / cap_ivrt MW; "
+                "Derive pumped-storage duration from cap_energy_ivrt MWh / cap_icvrt MW; "
                 "require valid reports for included positive-capacity PSH."
             ),
         ),

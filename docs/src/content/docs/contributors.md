@@ -51,10 +51,14 @@ manufacturing versioned site archives. Update examples when public contracts cha
 
 `tests/fixtures/reeds_current/` provides small, independent input samples. Each
 sample records its source run and ReEDS commit. When a format changes, update
-only the affected current sample. `tests/fixtures/reeds_legacy/` retains the
-changed capacity, profile and plant-characteristic samples used by the
-in-memory migration tests. Reuse unchanged samples when testing older formats
-rather than copying a full run.
+only the affected current sample.
+
+`tests/data/test_Pacific.zip` is a reduced, adapted fixture, not a ReEDS PR 335
+solve. Its class-indexed reports retain the Pacific capacity rows and hourly
+profiles. It includes operating inputs from `test_Upgrader`, class adjustments
+calculated from plant characteristics and vintage years, and synthetic pumped
+storage energy based on reported power and duration. Update the tutorial's
+pinned archive revision and the hash in `tests/test_docs_examples.py` together.
 
 The `reeds_version(commit=...)` marker records a sample's source commit. It
 neither selects fixtures nor establishes compatibility with an entire ReEDS

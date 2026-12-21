@@ -484,6 +484,20 @@ def test_break_generators_return_same_type(system_with_region: tuple[System, Any
     assert next(iter(sys.get_components(ReEDSThermalGenerator))).capacity == 50
 
 
+@pytest.mark.parametrize("technology", ["egs_allkm", "egs_nearfield", "geohydro_allkm"])
+def test_break_generators_uses_collapsed_geothermal_reference_sizes(system_with_region, technology):
+    system, region = system_with_region
+    system.add_component(
+        ReEDSGenerator(
+            name="geo", region=region, technology=technology, category="geothermal", capacity=100.0
+        )
+    )
+
+    _run_break(system, break_category="technology")
+
+    assert [unit.capacity for unit in system.get_components(ReEDSGenerator)] == [50.0, 50.0]
+
+
 def test_break_generators_with_default_reference_units(system_with_region) -> None:
     """Test that break_generators uses default reference units when none provided."""
     sys, region = system_with_region

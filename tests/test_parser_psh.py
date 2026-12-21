@@ -117,7 +117,7 @@ def test_psh_requires_both_reports(psh_frames, source):
         capacity, None if source == "energy" else energy, None if source == "reference" else reference
     )
     assert result.is_err()
-    assert ("cap_energy_ivrt" if source == "energy" else "cap_ivrt") in str(result.unwrap_err())
+    assert ("cap_energy_ivrt" if source == "energy" else "cap_icvrt") in str(result.unwrap_err())
     assert "no technology-duration fallback" in str(result.unwrap_err())
 
 

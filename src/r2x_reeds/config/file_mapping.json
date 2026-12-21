@@ -741,9 +741,16 @@
     "name": "renewable_cf_adjustment",
     "relative_fpath": "outputs/outputs.h5",
     "info": {
-      "description": "Adjustment factor for renewable capacity factors.",
+      "description": "Renewable capacity factor adjustment by technology, class, vintage and year.",
       "requirement": "optional"
     },
+    "columns": [
+      {"name": "i", "dtype": "string"},
+      {"name": "c", "dtype": "string"},
+      {"name": "v", "dtype": "string"},
+      {"name": "t", "dtype": "int64"},
+      {"name": "Value", "dtype": "float64", "rename": "value"}
+    ],
     "reader": {
       "format": "hdf5",
       "options": {
@@ -2438,7 +2445,7 @@
       {"name": "i", "dtype": "string", "rename": "technology"},
       {"name": "c", "dtype": "string", "rename": "resource_class"},
       {"name": "v", "dtype": "string", "rename": "vintage"},
-      {"name": "Value", "dtype": "float64", "rename": "fraction_delta"}
+      {"name": "Value", "dtype": "float64", "rename": "fom_fraction_delta"}
     ],
     "reader": {
       "format": "hdf5",
@@ -2476,7 +2483,7 @@
       {"name": "i", "dtype": "string", "rename": "technology"},
       {"name": "c", "dtype": "string", "rename": "resource_class"},
       {"name": "t", "dtype": "int64", "rename": "year"},
-      {"name": "Value", "dtype": "float64", "rename": "fraction_delta"}
+      {"name": "Value", "dtype": "float64", "rename": "capital_fraction_delta"}
     ],
     "reader": {
       "format": "hdf5",
@@ -2736,6 +2743,16 @@
         {
           "op": "assert",
           "predicate": {"neq": ["technology", {"literal": ""}]}
+        },
+        {
+          "op": "assert",
+          "predicate": {
+            "eq": [
+              {"n_unique": [{"struct": ["technology", "resource_class", "vintage", "region", "year"]}]},
+              {"count": [{"struct": ["technology", "resource_class", "vintage", "region", "year"]}]}
+            ]
+          },
+          "message": "Duplicate generator capacity keys (technology, resource class, vintage, region, year)"
         }
       ]
     }

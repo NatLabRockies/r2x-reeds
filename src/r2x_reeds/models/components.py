@@ -124,7 +124,7 @@ class ReEDSGenerator(HasUnits, ReEDSComponent):
             description="Fixed O&M in 2004$/MW/year from ReEDS plant, regional hydro, storage, or upgrade inputs"
         ),
     ] = None
-    capital_cost: Annotated[PositiveFloat | None, Unit("$/MW"), Field(description="Capital cost")] = None
+    capital_cost: Annotated[NonNegativeFloat | None, Unit("$/MW"), Field(description="Capital cost")] = None
     vintage: Annotated[str | None, Field(description="Vintage bin identifier")] = None
     retirement_year: Annotated[int | None, Field(description="Planned retirement year")] = None
 
