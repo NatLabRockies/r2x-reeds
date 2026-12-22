@@ -55,8 +55,8 @@ def test_monthly_hydro_profiles_keep_budget_power_and_leap_year_expansion_distin
         shutil.copytree(reeds_run_path, run_path)
         inputs = run_path / "inputs_case"
         outputs = run_path / "outputs"
-        (outputs / "cap_ivrt.csv").write_text(
-            "i,v,r,t,Value\nhydED,init-1,p1,2032,100\nhydND,init-1,p1,2032,200\n"
+        (outputs / "cap_icvrt.csv").write_text(
+            "i,c,v,r,t,Value\nhydED,0,init-1,p1,2032,100\nhydND,0,init-1,p1,2032,200\n"
         )
         months = ["JAN", "FEB", "MAR", "APR", "MAY", "JUN", "JUL", "AUG", "SEP", "OCT", "NOV", "DEC"]
         dispatchable_factors = [0.05, 0.1, 0.15, 0.2, 0.25, 0.3, 0.35, 0.4, 0.45, 0.5, 0.55, 0.6]

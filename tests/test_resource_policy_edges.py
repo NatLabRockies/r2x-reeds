@@ -62,18 +62,14 @@ def test_resource_precedence_uses_real_file_aliases_and_preserves_selected_value
         "built_capacity,investment_bool\n"
         "2009,0,416,50,-123,p1,1,18,30,0.37,1\n"
     )
-    (outputs / "cap_ivrt.csv").write_text("i,v,r,t,Value\ncan-imports,init-1,p1,2032,100\n")
+    (outputs / "cap_icvrt.csv").write_text("i,c,v,r,t,Value\ncan-imports,0,init-1,p1,2032,100\n")
     write_current_meta(resource_run_path)
     config_path = copy_package_config(resource_run_path)
     defaults_path = config_path / "defaults.json"
     defaults = json.loads(defaults_path.read_text(encoding="utf-8"))
     defaults["resource_supply_curve_datasets"] = ["upv"]
     defaults_path.write_text(json.dumps(defaults), encoding="utf-8")
-    configure_csv_sources(
-        config_path,
-        {"online_capacity": "outputs/cap_ivrt.csv"},
-        include_all=True,
-    )
+    configure_csv_sources(config_path, include_all=True)
     config = ReEDSConfig(
         solve_year=2032,
         weather_year=2012,
@@ -292,18 +288,14 @@ def test_supply_capacity_alias_does_not_shadow_candidate_capacity(
         "year,sc_gid,sc_point_gid,latitude,longitude,region,class,bin,supply_curve_cost_per_mw,"
         "built_capacity,investment_bool\n"
     )
-    (outputs / "cap_ivrt.csv").write_text("i,v,r,t,Value\ncan-imports,init-1,p1,2032,100\n")
+    (outputs / "cap_icvrt.csv").write_text("i,c,v,r,t,Value\ncan-imports,0,init-1,p1,2032,100\n")
     write_current_meta(resource_run_path)
     config_path = copy_package_config(resource_run_path)
     defaults_path = config_path / "defaults.json"
     defaults = json.loads(defaults_path.read_text(encoding="utf-8"))
     defaults["resource_supply_curve_datasets"] = ["upv"]
     defaults_path.write_text(json.dumps(defaults), encoding="utf-8")
-    configure_csv_sources(
-        config_path,
-        {"online_capacity": "outputs/cap_ivrt.csv"},
-        include_all=True,
-    )
+    configure_csv_sources(config_path, include_all=True)
     config = ReEDSConfig(
         solve_year=2032,
         weather_year=2012,

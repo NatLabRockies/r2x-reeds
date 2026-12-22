@@ -5,18 +5,20 @@ import shutil
 from datetime import datetime, timedelta
 from pathlib import Path
 from tempfile import TemporaryDirectory
+from typing import Literal
 
 import h5py
 import numpy as np
 import polars as pl
 import pytest
 
-from r2x_core import PluginContext
+from r2x_core import DataStore, PluginContext
 from r2x_core.exceptions import PluginError, ReaderError
 from r2x_reeds import ReEDSConfig, ReEDSParser
-from r2x_reeds.models import ReEDSDemand, ReEDSGenerator, ReEDSReserve
+from r2x_reeds.models import ReEDSDemand, ReEDSGenerator, ReEDSReserve, ReEDSVariableGenerator
 from r2x_reeds.models.enums import ReserveDirection, ReserveType
 from tests.fixtures.data_fixtures import csv_file_mapping, current_data_store
+from tests.test_resource_class_compatibility import write_report
 
 pytestmark = [pytest.mark.integration, pytest.mark.polars]
 
@@ -47,9 +49,71 @@ def write_hourly_profile_file(
             handle.create_dataset("index_names", data=np.asarray(["year", "datetime"], dtype="S8"))
 
 
+@pytest.fixture
+def wind_run(reeds_run_path: Path, tmp_path: Path) -> Path:
+    run = tmp_path / "run"
+    shutil.copytree(reeds_run_path, run, ignore=shutil.ignore_patterns("recf.h5", "plantcharout.csv"))
+    (run / "inputs_case/plantcharout.csv").write_text("*i,c,t,variable,value\nwind-ons,0,2032,fom,100\n")
+    write_hourly_profile_file(
+        run / "inputs_case/recf.h5",
+        columns=["wind-ons|1|p1", "wind-ons|2|p1"],
+        values=np.asarray([[0.5, 0.8], [0.2, 0.4]]),
+    )
+    with h5py.File(run / "outputs/outputs.h5", "w") as handle:
+        for group in ("cap_icvrt", "cap_deg_icvrt"):
+            write_report(
+                handle,
+                group,
+                i=["wind-ons"] * 3,
+                c=["1", "2", "1"],
+                v=["new1", "new1", "new2"],
+                r=["p1"] * 3,
+                t=[2032] * 3,
+                Value=[10.0, 30.0, 20.0],
+            )
+        write_report(
+            handle,
+            "cf_adj_t",
+            i=["wind-ons"] * 3,
+            c=["1", "2", "1"],
+            v=["new1", "new1", "new2"],
+            t=[2032] * 3,
+            Value=[0.8, 1.2, 1.1],
+        )
+    return run
+
+
+@pytest.mark.parametrize("mode", ["standard", "degraded"])
+def test_wind_adjustments_weight_vintages_within_each_class(
+    wind_run: Path, mode: Literal["standard", "degraded"]
+) -> None:
+    config = ReEDSConfig(
+        solve_year=2032, weather_year=2012, generator_capacity_source=mode, apply_cf_adjustment=True
+    )
+    ctx = PluginContext(config=config, store=DataStore(path=wind_run))
+    system = ReEDSParser.from_context(ctx).run().system
+    assert system is not None
+    wind = {unit.resource_class: unit for unit in system.get_components(ReEDSVariableGenerator)}
+    assert {key: unit.capacity for key, unit in wind.items()} == {"1": 30, "2": 30}
+    np.testing.assert_allclose(system.get_time_series(wind["1"]).data, [15.0, 6.0])
+    np.testing.assert_allclose(system.get_time_series(wind["2"]).data, [28.8, 14.4])
+
+
+@pytest.mark.parametrize(("mode", "group"), [("standard", "cap_icvrt"), ("degraded", "cap_deg_icvrt")])
+def test_duplicate_capacity_key_cannot_inflate_wind_generation(
+    wind_run: Path, mode: Literal["standard", "degraded"], group: str
+) -> None:
+    with h5py.File(wind_run / "outputs/outputs.h5", "r+") as handle:
+        handle[f"{group}/v"][2] = b"NEW1"
+    config = ReEDSConfig(solve_year=2032, weather_year=2012, generator_capacity_source=mode)
+    ctx = PluginContext(config=config, store=DataStore(path=wind_run))
+    with pytest.raises(PluginError, match="Duplicate generator capacity keys"):
+        ReEDSParser.from_context(ctx).run()
+
+
 @pytest.mark.parametrize(
     "wind_header",
-    ["wind-ofs_1|p1", "wind-ofs_1|P1", "WIND-OFS_1|P1"],
+    ["wind-ofs-fixed|1|p1", "wind-ofs-fixed|1|P1", "WIND-OFS-FIXED|1|P1"],
     ids=["exact", "region-case", "technology-and-region-case"],
 )
 def test_offshore_wind_profiles_and_reserves_match_case_insensitively(
@@ -62,8 +126,8 @@ def test_offshore_wind_profiles_and_reserves_match_case_insensitively(
     pl.read_csv(hierarchy_path).with_columns(
         pl.when(pl.col("*r") == "p1").then(pl.lit("controlled")).otherwise(pl.lit("rest")).alias("transreg")
     ).write_csv(hierarchy_path)
-    (run_path / "outputs" / "cap_ivrt.csv").write_text(
-        "i,v,r,t,Value\nwind-ofs_1,new1,p1,2032,100\n", encoding="utf-8"
+    (run_path / "outputs" / "cap_icvrt.csv").write_text(
+        "i,c,v,r,t,Value\nwind-ofs-fixed,1,new1,p1,2032,100\n", encoding="utf-8"
     )
     with h5py.File(inputs / "load.h5", "r") as handle:
         load_columns = [value.decode() for value in handle["columns"][:]]
@@ -86,7 +150,7 @@ def test_offshore_wind_profiles_and_reserves_match_case_insensitively(
     wind = next(
         generator
         for generator in system.get_components(ReEDSGenerator)
-        if generator.technology == "wind-ofs_1"
+        if generator.technology == "wind-ofs-fixed"
     )
     np.testing.assert_allclose(system.get_time_series(wind, name="max_active_power").data, [50.0, 25.0])
     region = wind.region.transmission_region
@@ -104,8 +168,8 @@ def test_offshore_wind_profiles_and_reserves_match_case_insensitively(
 @pytest.mark.parametrize(
     "headers",
     [
-        ["wind-ofs_1|p1", "WIND-OFS_1|P1"],
-        ["wind-ß|p1", "wind-ss|p1"],
+        ["wind-ofs-fixed|1|p1", "WIND-OFS-FIXED|1|P1"],
+        ["wind-ß|1|p1", "wind-ss|1|p1"],
     ],
     ids=["ascii", "unicode-casefold"],
 )
@@ -176,12 +240,12 @@ def test_reserve_requirements_and_provider_membership_are_distinct_policies(
             .otherwise(pl.lit("rest"))
             .alias("transreg")
         ).write_csv(hierarchy_path)
-        (outputs / "cap_ivrt.csv").write_text(
-            "i,v,r,t,Value\nwind-ons_1,new1,p1,2032,100\nupv_1,new1,p1,2032,200\n"
+        (outputs / "cap_icvrt.csv").write_text(
+            "i,c,v,r,t,Value\nwind-ons,1,new1,p1,2032,100\nupv,1,new1,p1,2032,200\n"
         )
         if unprofiled_solar_capacity:
-            with (outputs / "cap_ivrt.csv").open("a") as output:
-                output.write(f"upv_2,new1,p1,2032,{unprofiled_solar_capacity}\n")
+            with (outputs / "cap_icvrt.csv").open("a") as output:
+                output.write(f"upv,2,new1,p1,2032,{unprofiled_solar_capacity}\n")
         with h5py.File(inputs / "load.h5", "r") as handle:
             load_columns = [value.decode() for value in handle["columns"][:]]
         write_hourly_profile_file(
@@ -192,7 +256,7 @@ def test_reserve_requirements_and_provider_membership_are_distinct_policies(
         )
         write_hourly_profile_file(
             inputs / "recf.h5",
-            columns=["wind-ons_1|p1", "upv_1|p1"],
+            columns=["wind-ons|1|p1", "upv|1|p1"],
             values=np.tile([[0.2, 0.0], [0.0, 0.5]], (profile_hours // 2, 1)),
         )
         (inputs / "orperc.csv").write_text(",or_load,or_wind,or_pv\nSPINNING,0.9,0.8,0.7\n")
@@ -279,14 +343,17 @@ def test_reserve_requirements_and_provider_membership_are_distinct_policies(
         assert requirement.initial_timestamp == datetime(2012, 1, 1)
         assert requirement.resolution == timedelta(hours=1)
         assert requirement.length == 8760
-        generators = {generator.technology: generator for generator in system.get_components(ReEDSGenerator)}
-        expected_technologies = {"wind-ons_1", "upv_1"}
+        generators = {
+            (generator.technology, generator.resource_class): generator
+            for generator in system.get_components(ReEDSVariableGenerator)
+        }
+        expected_technologies = {("wind-ons", "1"), ("upv", "1")}
         if unprofiled_solar_capacity:
-            expected_technologies.add("upv_2")
-            assert not system.has_time_series(generators["upv_2"])
+            expected_technologies.add(("upv", "2"))
+            assert not system.has_time_series(generators[("upv", "2")])
         assert set(generators) == expected_technologies
-        wind = generators["wind-ons_1"]
-        solar = generators["upv_1"]
+        wind = generators[("wind-ons", "1")]
+        solar = generators[("upv", "1")]
         np.testing.assert_allclose(
             system.get_time_series(wind).data, np.tile([20.0, 0.0], profile_hours // 2)
         )

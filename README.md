@@ -34,7 +34,8 @@ split generators and reload the saved result. The verified fixture has 11 region
 For CLI workflows, [install the plugin](docs/src/content/docs/getting-started/installation.md)
 and use the [parser pipeline](docs/src/content/docs/how-to/reeds-to-x-cli.md).
 [Saved-system inspection](docs/src/content/docs/how-to/inspect-system.md) covers
-both Python and `r2x read`. Parser upgrades can modify input files; use a working copy.
+both Python and `r2x read`. The parser requires class-indexed ReEDS inputs
+and does not modify the run files.
 
 ## Documentation
 

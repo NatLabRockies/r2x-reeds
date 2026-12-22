@@ -32,10 +32,11 @@ ReEDS run inputs, such as `meta.csv`, `inputs_case/` and `outputs/`. The parser
 loads its file mapping during preparation. See the
 [parsing tutorial](/r2x-reeds/tutorials/parse-run/) for context construction and
 the [public config source](https://github.com/NatLabRockies/r2x-reeds/blob/main/src/r2x_reeds/plugin_config.py).
-For direct parser setup, configure the store's upgrades from the plugin config:
-`store.configure_upgrades(plugin_config=reeds_config)`.
-The parser loads its configured readers itself. The removed
-`register_modeled_years_reader` function is no longer needed.
+
+The parser requires class-indexed ReEDS data. Standard `cap_icvrt` and degraded
+`cap_deg_icvrt` reports must have a unique row per technology, class, vintage,
+region and solve year. Use `0` for resources without a class. Plant characteristics
+use `*i,c,t,variable,value`.
 
 ## Configuration assets
 
@@ -67,16 +68,37 @@ With both flags disabled, hourly `max_active_power` is the capacity-factor
 profile multiplied by generator capacity. `apply_cf_adjustment=True` also
 multiplies renewable profiles by `capacity_factor_adjustment`, and
 `apply_ilr_adjustment=True` multiplies PV profiles by `inverter_loading_ratio`.
-The adjustments use the capacity-weighted values attached to each aggregated
-renewable generator. The flags are independent; when both are enabled, both
+The parser matches `cf_adj_t` by technology, class, vintage and year. It weights
+vintage adjustments by capacity within each class, region and solve year.
+The flags are independent. When both are enabled, both
 factors apply to PV profiles. Missing required adjustment values are reported
 as input errors. Neither flag changes installed capacity, and ILR-adjusted
 profiles are not clipped to generator capacity.
 
+#### Resource class costs
+
+For class-indexed runs, `outputs/outputs.h5` reports fixed O&M adjustments in
+`cost_fom_class_frac_delta` by technology, class and vintage. Capital cost
+adjustments use `cost_cap_class_frac_delta` by technology, class and year.
+Duplicate keys fail validation even when the reported values agree.
+
+ReEDS can omit zero adjustments. For new builds, the parser checks missing
+entries against `inputs_case/plantcharout.csv`. Capital costs use the solve
+year. For class-specific fixed O&M, the reference is the lowest numbered
+class with a nonzero cost in each year. The parser averages reference costs
+over the years assigned to the build vintage in `inputs_case/ivt.csv`, within
+`startyear` and `endyear`. When `new1` is the only new vintage, a nonzero
+solve-year reference replaces that average. The reported adjustment still
+compares class and reference costs over the whole vintage.
+
+An explicit zero class cost stays zero. Initial capacity receives no new-build
+adjustments. If class prices vary over time, supply the matching vintage map.
+A missing or zero adjustment for different nonzero costs is an input error.
+
 #### Pumped-storage hydro duration
 
 Set `use_psh_energy_capacity_duration: true` to derive pumped-storage duration
-from reported `cap_energy_ivrt` (MWh) divided by matching `cap_ivrt` (MW). Matching
+from reported `cap_energy_ivrt` (MWh) divided by matching `cap_icvrt` (MW). Matching
 uses technology, vintage, region, and solve year. The derived duration overrides
 the technology-level duration; battery and other storage duration handling is
 unchanged. With the option disabled (the default), these reports are not required.
@@ -85,7 +107,7 @@ When enabled, both reports are required for included, positive-capacity PSH afte
 technology exclusions and the configured capacity threshold. Missing reports or
 matching rows, duplicate keys, and null, nonpositive, or nonfinite values fail
 explicitly. There is no technology-duration fallback. The reference denominator
-is `cap_ivrt`, even when `generator_capacity_source="degraded"`; selected power
+is `cap_icvrt`, even when `generator_capacity_source="degraded"`; selected power
 must match that reference within `rtol=1e-6` and `atol=1e-6 MW`.
 The table mapping selects the HDF5 or CSV report, and the parser resolves
 duration before generator splitting while leaving `energy_capacity` unset.
@@ -230,8 +252,9 @@ source column outside `index` and uses its normalized header as the region label
 The load mapping derives `load_peaks` with a max over each region and solve
 year, and retains one sorted `load_profile_rows` table for time-series
 construction. The `load_owner_names` table constructs `owner_name` from the
-region and solve year. Renewable profile headers in `recf.h5` are matched to
-generator technology and region using case-folded keys, while retaining the
+region and solve year. Renewable profile headers in `recf.h5` use
+`technology|class|region`, for example `wind-ons|2|p1`. Matching preserves the
+class and ignores case in the technology and region without changing the
 generator's original labels. Headers that resolve to the same keys are
 rejected, including when their weather year is not selected.
 

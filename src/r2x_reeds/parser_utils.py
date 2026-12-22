@@ -308,12 +308,56 @@ def get_generator_class(
     return Err(TypeError(f"Technology model {tech} not found on {models_path} for categories {categories}"))
 
 
+def validate_class_cost_adjustments(
+    classed_builds: pl.DataFrame, annual_fom: pl.DataFrame
+) -> Result[None, ValidationError]:
+    """Check sparse deltas against the same class and reference prices used for costing."""
+    # A solve-year price alone cannot stand in for a missing vintage when prices change.
+    keys = ["technology", "resource_class"]
+    varying = annual_fom.group_by(keys).agg(
+        pl.struct("class_fom", "reference_fom").n_unique().alias("prices")
+    )
+    unmapped = classed_builds.filter(pl.col("vintage_reference").is_null()).join(
+        varying.filter(pl.col("prices") > 1), on=keys, how="semi"
+    )
+    if not unmapped.is_empty():
+        examples = unmapped.select(*keys, "vintage").unique().head(5).to_dicts()
+        return Err(ValidationError(f"Missing inputs_case/ivt.csv mapping for changing class FOM: {examples}"))
+
+    for report, axis, cost, reference, delta in (
+        (
+            "cost_cap_class_frac_delta",
+            "year",
+            pl.col("class_capital"),
+            pl.col("reference_capital"),
+            pl.col("capital_fraction_delta"),
+        ),
+        (
+            "cost_fom_class_frac_delta",
+            "vintage",
+            pl.col("built_fom"),
+            pl.coalesce("vintage_reference", "reference_fom"),
+            pl.col("fom_fraction_delta"),
+        ),
+    ):
+        # ReEDS omits both equal prices and zero numerators. The latter are priced at zero directly.
+        needs_delta = (cost != 0) & (reference != 0) & (cost != reference)
+        invalid = classed_builds.filter(
+            ~delta.is_finite() | (needs_delta & (delta.fill_null(0) == 0))
+        ).select("technology", "resource_class", axis)
+        if not invalid.is_empty():
+            return Err(
+                ValidationError(f"Missing or invalid {report} for {invalid.unique().head(5).to_dicts()}")
+            )
+    return Ok(None)
+
+
 def resolve_psh_storage_durations(
     capacity: pl.DataFrame,
     energy: pl.LazyFrame | None,
     reference: pl.LazyFrame | None,
 ) -> Result[pl.LazyFrame, ValidationError]:
-    """Derive hours for included PSH from reported MWh and matching cap_ivrt MW."""
+    """Derive hours for included PSH from reported MWh and matching cap_icvrt MW."""
     keys = ["technology", "vintage", "region", "year"]
     missing = {*keys, "capacity"}.difference(capacity.columns)
     if missing:
@@ -332,7 +376,7 @@ def resolve_psh_storage_durations(
 
     for frame, dataset, value in (
         (energy, "cap_energy_ivrt", "psh_energy_capacity"),
-        (reference, "cap_ivrt", "reference_capacity"),
+        (reference, "cap_icvrt", "reference_capacity"),
     ):
         if frame is None:
             return Err(
@@ -375,7 +419,7 @@ def resolve_psh_storage_durations(
     if not mismatched.is_empty():
         return Err(
             ValidationError(
-                "PSH selected power does not match the cap_ivrt reference power basis "
+                "PSH selected power does not match the cap_icvrt reference power basis "
                 f"(MW, rtol=1e-6, atol=1e-6): {mismatched.head(10).to_dicts()}"
             )
         )
@@ -388,7 +432,7 @@ def resolve_psh_storage_durations(
     if not invalid.is_empty():
         return Err(ValidationError(f"Invalid derived PSH duration: {invalid.head(10).to_dicts()}"))
     logger.info(
-        "Resolved {} PSH durations from cap_energy_ivrt MWh / cap_ivrt MW; no duration fallback",
+        "Resolved {} PSH durations from cap_energy_ivrt MWh / cap_icvrt MW; no duration fallback",
         durations.height,
     )
     return Ok(durations.lazy())

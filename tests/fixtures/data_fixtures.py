@@ -1,6 +1,5 @@
 """Data path fixtures with override capability."""
 
-import csv
 import json
 import shutil
 import zipfile
@@ -83,7 +82,7 @@ def read_source_frame(
 
 @pytest.fixture(scope="session")
 def fixed_om_inputs(test_data_path: Path) -> Path:
-    """Tracked inputs omitted from the reduced run archives."""
+    """Tracked inputs omitted from the reduced upgrader archive."""
     return test_data_path / "test_Upgrader" / "inputs_case"
 
 
@@ -94,9 +93,7 @@ def test_data_path() -> Path:
 
 
 @pytest.fixture(scope="session")
-def reeds_run_path(
-    reeds_data_path_override: Path | None, tmp_path_factory, test_data_path: Path, fixed_om_inputs: Path
-) -> Path:
+def reeds_run_path(reeds_data_path_override: Path | None, tmp_path_factory, test_data_path: Path) -> Path:
     """ReEDS run path - uses override if provided, otherwise unpacks test data."""
     if reeds_data_path_override:
         logger.info("Using override ReEDS data path: {}", reeds_data_path_override)
@@ -112,32 +109,6 @@ def reeds_run_path(
         zip_ref.extractall(base_tmp)
 
     run_path = base_tmp / "test_Pacific"
-    for name in (
-        "plantcharout",
-        "hyd_fom",
-        "scalars",
-        "switches",
-        "hintage_data",
-        "upgrade_link",
-        "tech-subset-table",
-    ):
-        shutil.copyfile(fixed_om_inputs / f"{name}.csv", run_path / "inputs_case" / f"{name}.csv")
-
-    # The legacy test archive predates cap_energy_ivrt; supply synthetic PSH results.
-    with (run_path / "outputs" / "storage_duration.csv").open() as source:
-        durations = {row["i"]: float(row["value"]) for row in csv.DictReader(source)}
-    with (
-        (run_path / "outputs" / "cap_ivrt.csv").open() as source,
-        (run_path / "outputs" / "cap_energy_ivrt.csv").open("w", newline="") as destination,
-    ):
-        reader = csv.DictReader(source)
-        writer = csv.DictWriter(destination, fieldnames=["i", "v", "r", "t", "Value"])
-        writer.writeheader()
-        for row in reader:
-            if row["i"].startswith("pumped-hydro"):
-                row["Value"] = str(float(row["Value"]) * durations[row["i"]])
-                writer.writerow(row)
-
     logger.debug("Unpacked test data to: {}", run_path)
     return run_path
 

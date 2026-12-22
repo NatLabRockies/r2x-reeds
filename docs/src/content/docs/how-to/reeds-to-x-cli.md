@@ -10,7 +10,7 @@ another version.
 
 ## Define the pipeline
 
-Use a working copy of the ReEDS run because parser upgrades can modify its files.
+The parser reads and normalizes inputs without modifying the run files.
 After extracting the fixture as shown in the tutorial, save
 `reeds-parser-pipeline.yaml` in the tutorial workspace. For your own run, replace the
 path and years with selections present in its data:

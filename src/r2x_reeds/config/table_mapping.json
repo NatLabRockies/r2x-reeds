@@ -9,7 +9,6 @@
   {"name":"empty_start_cost_rows","operations":[{"operation":"rows","schema":[{"name":"*i","dtype":"string"},{"name":"$2004/mw","dtype":"float64"}],"values":[]}]},
   {"name":"empty_generator_year_value_rows","operations":[{"operation":"rows","schema":[{"name":"i","dtype":"string"},{"name":"t","dtype":"int64"},{"name":"value","dtype":"float64"}],"values":[]}]},
   {"name":"empty_generator_year_capital_cost_rows","operations":[{"operation":"rows","schema":[{"name":"i","dtype":"string"},{"name":"t","dtype":"int64"},{"name":"Value","dtype":"float64"}],"values":[]}]},
-  {"name":"empty_generator_vintage_year_value_rows","operations":[{"operation":"rows","schema":[{"name":"i","dtype":"string"},{"name":"v","dtype":"string"},{"name":"t","dtype":"int64"},{"name":"value","dtype":"float64"}],"values":[]}]},
   {"name":"empty_region_year_value_rows","operations":[{"operation":"rows","schema":[{"name":"r","dtype":"string"},{"name":"t","dtype":"int64"},{"name":"value","dtype":"float64"}],"values":[]}]},
   {"name":"empty_psh_energy_capacity_rows","operations":[{"operation":"rows","schema":[{"name":"technology","dtype":"string"},{"name":"vintage","dtype":"string"},{"name":"region","dtype":"string"},{"name":"year","dtype":"int64"},{"name":"psh_energy_capacity","dtype":"float64"}],"values":[]}]},
   {"name":"empty_psh_reference_capacity_rows","operations":[{"operation":"rows","schema":[{"name":"technology","dtype":"string"},{"name":"vintage","dtype":"string"},{"name":"region","dtype":"string"},{"name":"year","dtype":"int64"},{"name":"reference_capacity","dtype":"float64"}],"values":[]}]},
@@ -17,6 +16,9 @@
   {"name":"psh_reference_capacity","operations":[{"operation":"first_nonempty","sources":["psh_reference_capacity_h5","psh_reference_capacity_csv"],"fallback":"empty_psh_reference_capacity_rows"}]},
   {"name":"empty_fom_water_upgrade_rows","operations":[{"operation":"rows","schema":[{"name":"technology","dtype":"string"},{"name":"source_technology","dtype":"string"},{"name":"target_technology","dtype":"string"}],"values":[]}]},
   {"name":"empty_fom_characteristic_rows","operations":[{"operation":"rows","schema":[{"name":"technology","dtype":"string"},{"name":"year","dtype":"string"},{"name":"variable","dtype":"string"},{"name":"fom_cost","dtype":"string"}],"values":[]}]},
+  {"name":"empty_class_cost_vintage_rows","operations":[{"operation":"rows","schema":[{"name":"technology","dtype":"string"},{"name":"empty_year","dtype":"string"}],"values":[]}]},
+  {"name":"class_cost_vintage_source","operations":[{"operation":"first_present","sources":["class_cost_vintages","empty_class_cost_vintage_rows"]}]},
+  {"name":"fom_vintage_prefix","operations":[{"operation":"rows","schema":[{"name":"prefix","dtype":"string"}],"values":[{"prefix":"new"}]}]},
   {"name":"empty_emission_rate_rows","operations":[{"operation":"rows","schema":[{"name":"eall","dtype":"string"},{"name":"etype","dtype":"string"},{"name":"i","dtype":"string"},{"name":"r","dtype":"string"},{"name":"t","dtype":"int64"},{"name":"v","dtype":"string"},{"name":"value","dtype":"float64"}],"values":[]}]},
   {"name":"empty_hydro_capacity_adjustment_rows","operations":[{"operation":"rows","schema":[{"name":"technology","dtype":"string"},{"name":"region","dtype":"string"},{"name":"month","dtype":"string"},{"name":"capacity_adjustment","dtype":"float64"}],"values":[]}]},
   {"name":"hydro_capacity_adjustment_selected","operations":[{"operation":"first_nonempty","sources":["hydro_capacity_adjustment_input"],"fallback":"empty_hydro_capacity_adjustment_rows"}]},
@@ -340,6 +342,7 @@
     "columns": {
       "technology": "technology",
       "technology_key": "technology_key",
+      "resource_class": "resource_class",
       "region": "region",
       "vintage": "vintage",
       "year": "year",
@@ -791,6 +794,7 @@
     ],
     "columns": {
       "technology": "technology",
+      "resource_class": "resource_class",
       "region": "region",
       "year": "year",
       "vintage": "vintage",
@@ -1095,16 +1099,14 @@
   },
   {
     "name": "generator_cf_adjustment",
+    "source": "renewable_cf_adjustment",
     "operations": [
-      {"operation": "first_present", "sources": ["renewable_cf_adjustment", "empty_generator_vintage_year_value_rows"]},
       {"operation": "casefold", "column": "i", "output": "technology"},
       {"operation": "casefold", "column": "v", "output": "vintage"},
-      {"operation": "cast", "column": "t", "dtype": "int64"},
-      {"operation": "cast", "column": "value", "dtype": "float64"},
       {"operation": "join", "source": "generator_selected_solve_years", "how": "inner", "on": ["t"], "columns": []},
-      {"operation": "unique", "columns": ["technology", "vintage", "t"], "keep": "first"}
+      {"operation": "unique", "columns": ["technology", "c", "vintage", "t"], "keep": "first"}
     ],
-    "columns": {"technology": "technology", "vintage": "vintage", "year": "t", "capacity_factor_adjustment": "value"}
+    "columns": {"technology": "technology", "resource_class": "c", "vintage": "vintage", "year": "t", "capacity_factor_adjustment": "value"}
   },
   {
     "name": "generator_ilr",
@@ -1176,7 +1178,7 @@
       {"operation": "join", "source": "generator_storage_efficiency", "how": "left", "on": ["technology", "year"], "columns": ["round_trip_efficiency"]},
       {"operation": "join", "source": "generator_cost_capital", "how": "left", "on": ["technology", "year"], "columns": ["capital_cost"]},
       {"operation": "join", "source": "generator_cost_capital_energy", "how": "left", "on": ["technology", "year"], "columns": ["capital_cost_energy"]},
-      {"operation": "join", "source": "generator_cf_adjustment", "how": "left", "on": ["technology", "vintage", "year"], "columns": ["capacity_factor_adjustment"]},
+      {"operation": "join", "source": "generator_cf_adjustment", "how": "left", "on": ["technology", "resource_class", "vintage", "year"], "columns": ["capacity_factor_adjustment"]},
       {"operation": "join", "source": "generator_ilr", "how": "left", "on": ["technology"], "columns": ["inverter_loading_ratio"]},
       {"operation": "cast", "column": "capacity", "dtype": "float64"}
     ]
@@ -1333,27 +1335,25 @@
     ]
   },
   {
-    "name": "cost_fom_selected",
+    "name": "plant_costs",
     "source": "cost_fom",
     "operations": [
       {"operation": "casefold", "column": "technology", "output": "technology_key"},
       {"operation": "casefold", "column": "variable", "output": "variable_key"},
       {"operation": "cast", "column": "year", "dtype": "int64"},
-      {"operation": "cast", "column": "fom_cost", "dtype": "float64"},
-      {"operation": "filter", "column": "variable_key", "comparison": "equals", "value": "fom"},
-      {
-        "operation": "join",
-        "source": "requested_solve_year_keys",
-        "how": "inner",
-        "on": ["year"],
-        "columns": []
-      }
+      {"operation": "cast", "column": "resource_class", "dtype": "int64"},
+      {"operation": "cast", "column": "fom_cost", "dtype": "float64"}
     ],
-    "columns": {
-      "fom_cost": "fom_cost",
-      "technology": "technology_key",
-      "year": "year"
-    }
+    "columns": {"technology": "technology_key", "resource_class": "resource_class", "year": "year", "variable": "variable_key", "cost": "fom_cost"}
+  },
+  {
+    "name": "cost_fom_selected",
+    "source": "plant_costs",
+    "operations": [
+      {"operation": "filter", "column": "variable", "comparison": "equals", "value": "fom"},
+      {"operation": "join", "source": "requested_solve_year_keys", "how": "inner", "on": ["year"], "columns": []}
+    ],
+    "columns": {"fom_cost": "cost", "resource_class": "resource_class", "technology": "technology", "year": "year"}
   },
   {
     "name": "fom_solve_year_count",
@@ -1368,10 +1368,94 @@
     ]
   },
   {
-    "name": "fom_cost_lookup",
-    "source": "cost_fom_selected",
+    "name": "plant_cost_reference",
+    "source": "plant_costs",
     "operations": [
-      {"operation": "unique", "columns": ["technology", "year"], "keep": "first"}
+      {"operation": "choose", "column": "cost", "comparison": "equals", "value": 0, "then": {"value": true}, "otherwise": {"value": false}, "output": "zero_cost"},
+      {"operation": "sort", "columns": ["technology", "variable", "year", "zero_cost", "resource_class"]},
+      {"operation": "unique", "columns": ["technology", "variable", "year"], "keep": "first"}
+    ],
+    "columns": {"technology": "technology", "variable": "variable", "year": "year", "reference": "cost"}
+  },
+  {
+    "name": "fom_cost_lookup",
+    "source": "plant_cost_reference",
+    "operations": [
+      {"operation": "filter", "column": "variable", "comparison": "equals", "value": "fom"},
+      {"operation": "join", "source": "requested_solve_year_keys", "how": "inner", "on": ["year"], "columns": []}
+    ],
+    "columns": {"technology": "technology", "year": "year", "fom_cost": "reference"}
+  },
+  {
+    "name": "annual_class_costs",
+    "source": "plant_costs",
+    "materialize": true,
+    "operations": [
+      {"operation": "filter", "column": "resource_class", "comparison": "not_equal", "value": 0},
+      {"operation": "cast", "column": "resource_class", "dtype": "string"},
+      {"operation": "unique", "columns": ["technology", "resource_class", "year", "variable"], "keep": "first"},
+      {"operation": "join", "source": "plant_cost_reference", "how": "inner", "on": ["technology", "variable", "year"], "columns": ["reference"]}
+    ]
+  },
+  {
+    "name": "class_capital_costs",
+    "source": "annual_class_costs",
+    "operations": [{"operation": "filter", "column": "variable", "comparison": "equals", "value": "capcost"}],
+    "columns": {"technology": "technology", "resource_class": "resource_class", "year": "year", "class_capital": "cost", "reference_capital": "reference"}
+  },
+  {
+    "name": "class_fom_costs",
+    "source": "annual_class_costs",
+    "operations": [{"operation": "filter", "column": "variable", "comparison": "equals", "value": "fom"}],
+    "columns": {"technology": "technology", "resource_class": "resource_class", "year": "year", "class_fom": "cost", "reference_fom": "reference"}
+  },
+  {
+    "name": "class_cost_year_limits",
+    "source": "fom_switches_by_name",
+    "operations": [
+      {"operation": "choose", "column": "parameter", "comparison": "equals", "value": "startyear", "then": "value", "otherwise": {"value": null}, "output": "startyear"},
+      {"operation": "choose", "column": "parameter", "comparison": "equals", "value": "endyear", "then": "value", "otherwise": {"value": null}, "output": "endyear"},
+      {"operation": "cast", "column": "startyear", "dtype": "int64"},
+      {"operation": "cast", "column": "endyear", "dtype": "int64"},
+      {"operation": "group_by", "columns": [], "aggregate": [{"operation": "max", "column": "startyear", "output": "startyear"}, {"operation": "max", "column": "endyear", "output": "endyear"}]}
+    ]
+  },
+  {
+    "name": "class_cost_years",
+    "source": "class_cost_vintage_source",
+    "operations": [
+      {"operation": "unpivot", "index": ["technology"], "variable_name": "year", "value_name": "number"},
+      {"operation": "casefold", "column": "technology", "output": "technology_key"},
+      {"operation": "cast", "column": "year", "dtype": "int64"},
+      {"operation": "filter", "column": "number", "comparison": "is_not_null"},
+      {"operation": "join", "source": "class_cost_year_limits", "how": "cross"},
+      {"operation": "choose", "column": "startyear", "comparison": "is_null", "then": "year", "otherwise": "startyear", "output": "first_year"},
+      {"operation": "choose", "column": "endyear", "comparison": "is_null", "then": "year", "otherwise": "endyear", "output": "last_year"},
+      {"operation": "filter", "column": "year", "comparison": "greater_than_or_equal", "other_column": "first_year"},
+      {"operation": "filter", "column": "year", "comparison": "less_than_or_equal", "other_column": "last_year"},
+      {"operation": "join", "source": "fom_vintage_prefix", "how": "cross"},
+      {"operation": "concat_strings", "columns": ["prefix", "number"], "separator": "", "output": "vintage"}
+    ],
+    "columns": {"technology": "technology_key", "year": "year", "vintage": "vintage", "number": "number"}
+  },
+  {
+    "name": "class_cost_last_vintage",
+    "source": "class_cost_years",
+    "operations": [
+      {"operation": "cast", "column": "number", "dtype": "int64"},
+      {"operation": "group_by", "columns": ["technology"], "aggregate": [{"operation": "max", "column": "number", "output": "last_vintage"}]}
+    ]
+  },
+  {
+    "name": "class_fom_by_vintage",
+    "source": "class_fom_costs",
+    "operations": [
+      {"operation": "join", "source": "class_cost_years", "how": "inner", "on": ["technology", "year"], "columns": ["vintage"]},
+      {"operation": "group_by", "columns": ["technology", "resource_class", "vintage"], "aggregate": [
+        {"operation": "mean", "column": "reference_fom", "output": "vintage_reference"},
+        {"operation": "mean", "column": "class_fom", "output": "vintage_cost"}
+      ]},
+      {"operation": "join", "source": "class_cost_last_vintage", "how": "inner", "on": ["technology"], "columns": ["last_vintage"]}
     ]
   },
   {
@@ -1905,9 +1989,34 @@
     ]
   },
   {
+    "name": "generator_class_cost_rows",
+    "source": "generator_fom_costed",
+    "operations": [
+      {"operation": "join", "source": "class_fom_costs", "how": "left", "on": ["technology", "resource_class", "year"], "columns": ["class_fom", "reference_fom"]},
+      {"operation": "join", "source": "class_fom_by_vintage", "how": "left", "on": ["technology", "resource_class", "vintage"], "columns": ["vintage_reference", "vintage_cost", "last_vintage"]},
+      {"operation": "join", "source": "fom_cost_class_delta", "how": "left", "on": ["technology", "resource_class", "vintage"], "columns": ["fom_fraction_delta"]},
+      {"operation": "choose", "column": "last_vintage", "comparison": "equals", "value": 1, "then": "reference_fom", "otherwise": {"value": null}, "output": "single_vintage_fom"},
+      {"operation": "choose", "column": "single_vintage_fom", "comparison": "not_equal", "value": 0, "then": "single_vintage_fom", "otherwise": "vintage_reference", "output": "vintage_basis"},
+      {"operation": "choose", "column": "vintage_basis", "comparison": "is_null", "then": "fom_cost", "otherwise": "vintage_basis", "output": "fom_basis"},
+      {"operation": "choose", "column": "vintage_cost", "comparison": "is_null", "then": "class_fom", "otherwise": "vintage_cost", "output": "built_fom"},
+      {"operation": "choose", "column": "fom_fraction_delta", "comparison": "is_null", "then": {"value": 0.0}, "otherwise": "fom_fraction_delta", "output": "fom_delta"},
+      {"operation": "multiply", "columns": ["fom_basis", "fom_delta"], "output": "fom_class_adjustment"},
+      {"operation": "add", "columns": ["fom_basis", "fom_class_adjustment"], "output": "reported_fom"},
+      {"operation": "choose", "column": "built_fom", "comparison": "equals", "value": 0, "then": {"value": 0.0}, "otherwise": "reported_fom", "output": "new_fom"},
+      {"operation": "choose", "column": "vintage", "comparison": "starts_with", "value": "new", "then": "new_fom", "otherwise": "fom_cost", "output": "adjusted_fom_cost"},
+      {"operation": "join", "source": "class_capital_costs", "how": "left", "on": ["technology", "resource_class", "year"], "columns": ["class_capital", "reference_capital"]},
+      {"operation": "join", "source": "capital_cost_class_delta", "how": "left", "on": ["technology", "resource_class", "year"], "columns": ["capital_fraction_delta"]},
+      {"operation": "choose", "column": "capital_fraction_delta", "comparison": "is_null", "then": {"value": 0.0}, "otherwise": "capital_fraction_delta", "output": "capital_delta"},
+      {"operation": "multiply", "columns": ["capital_cost", "capital_delta"], "output": "capital_class_adjustment"},
+      {"operation": "add", "columns": ["capital_cost", "capital_class_adjustment"], "output": "reported_capital"},
+      {"operation": "choose", "column": "class_capital", "comparison": "equals", "value": 0, "then": {"value": 0.0}, "otherwise": "reported_capital", "output": "new_capital"},
+      {"operation": "choose", "column": "vintage", "comparison": "starts_with", "value": "new", "then": "new_capital", "otherwise": "capital_cost", "output": "adjusted_capital_cost"}
+    ]
+  },
+  {
     "name": "generator_rows",
     "materialize": true,
-    "source": "generator_fom_costed",
+    "source": "generator_class_cost_rows",
     "operations": [
       {
         "operation": "split",
@@ -2041,8 +2150,23 @@
       },
       {
         "operation": "concat_strings",
+        "columns": ["technology", "resource_class"],
+        "separator": "_",
+        "output": "technology_with_class"
+      },
+      {
+        "operation": "choose",
+        "column": "resource_class",
+        "comparison": "equals",
+        "value": "0",
+        "then": "technology",
+        "otherwise": "technology_with_class",
+        "output": "technology_identity"
+      },
+      {
+        "operation": "concat_strings",
         "columns": [
-          "technology",
+          "technology_identity",
           "region",
           "year"
         ],
@@ -2052,7 +2176,7 @@
       {
         "operation": "concat_strings",
         "columns": [
-          "technology",
+          "technology_identity",
           "vintage",
           "region",
           "year"
@@ -2109,7 +2233,10 @@
     "columns": {
       "capacity": "normalized_capacity",
       "capacity_factor_adjustment": "capacity_factor_adjustment",
-      "capital_cost": "capital_cost",
+      "capital_cost": "adjusted_capital_cost",
+      "class_capital": "class_capital",
+      "reference_capital": "reference_capital",
+      "capital_fraction_delta": "capital_fraction_delta",
       "capital_cost_energy": "capital_cost_energy",
       "category": "prepared_category",
       "component_family": "component_family",
@@ -2117,7 +2244,11 @@
       "forced_outage_rate": "forced_outage_rate",
       "fuel_price": "prepared_fuel_price",
       "fuel_type": "prepared_fuel_type",
-      "fom_cost": "fom_cost",
+      "fom_cost": "adjusted_fom_cost",
+      "built_fom": "built_fom",
+      "reference_fom": "reference_fom",
+      "vintage_reference": "vintage_reference",
+      "fom_fraction_delta": "fom_fraction_delta",
       "heat_rate": "prepared_heat_rate",
       "inverter_loading_ratio": "inverter_loading_ratio",
       "is_dispatchable": "is_dispatchable",
@@ -2127,6 +2258,7 @@
       "planned_outage_rate": "planned_outage_rate",
       "ramp_rate": "ramp_rate",
       "region": "region",
+      "resource_class": "resource_class",
       "round_trip_efficiency": "round_trip_efficiency",
       "startup_cost": "startup_cost",
       "storage_duration": "storage_duration",
@@ -2185,6 +2317,7 @@
       "name": "name",
       "category": "category",
       "technology": "technology",
+      "resource_class": "resource_class",
       "capacity": "capacity",
       "vintage": "vintage",
       "heat_rate": "heat_rate",
@@ -2272,7 +2405,8 @@
       "round_trip_efficiency": "round_trip_efficiency",
       "capital_cost_energy": "capital_cost_energy",
       "ext": "ext",
-      "region": "region"
+      "region": "region",
+      "resource_class": "resource_class"
     }
   },
   {
@@ -2394,6 +2528,7 @@
         "operation": "group_by",
         "columns": [
           "technology",
+          "resource_class",
           "region",
           "year"
         ],
@@ -2588,11 +2723,22 @@
       },
       {
         "operation": "concat_strings",
-        "columns": [
-          "technology",
-          "region",
-          "year"
-        ],
+        "columns": ["technology", "resource_class"],
+        "separator": "_",
+        "output": "technology_with_class"
+      },
+      {
+        "operation": "choose",
+        "column": "resource_class",
+        "comparison": "equals",
+        "value": "0",
+        "then": "technology",
+        "otherwise": "technology_with_class",
+        "output": "technology_identity"
+      },
+      {
+        "operation": "concat_strings",
+        "columns": ["technology_identity", "region", "year"],
         "separator": "_",
         "output": "name"
       },
@@ -2624,6 +2770,7 @@
       "inverter_loading_ratio": "inverter_loading_ratio",
       "capacity_factor_adjustment": "capacity_factor_adjustment",
       "region": "region",
+      "resource_class": "resource_class",
       "ext": "ext"
     }
   },
@@ -3001,6 +3148,7 @@
       "category": "category",
       "owner_name": "name",
       "owner_type": {"value": "ReEDSThermalGenerator"},
+      "resource_class": "resource_class",
       "region": "region",
       "solve_year": "year",
       "technology": "technology",
@@ -3019,6 +3167,7 @@
       "category": "category",
       "owner_name": "name",
       "owner_type": {"value": "ReEDSHydroGenerator"},
+      "resource_class": "resource_class",
       "region": "region",
       "solve_year": "year",
       "technology": "technology",
@@ -3038,6 +3187,7 @@
       "category": "category",
       "owner_name": "name",
       "owner_type": {"value": "ReEDSVariableGenerator"},
+      "resource_class": "resource_class",
       "region": "region",
       "solve_year": "year",
       "technology": "technology",
@@ -3056,6 +3206,7 @@
       "category": "category",
       "owner_name": "name",
       "owner_type": {"value": "ReEDSGenerator"},
+      "resource_class": "resource_class",
       "region": "region",
       "solve_year": "year",
       "technology": "technology",
@@ -3073,6 +3224,7 @@
       "category": "category",
       "owner_name": "name",
       "owner_type": {"value": "ReEDSStorage"},
+      "resource_class": "resource_class",
       "region": "region",
       "solve_year": "solve_year",
       "technology": "technology",
@@ -3088,6 +3240,7 @@
       "category": "category",
       "owner_name": "name",
       "owner_type": {"value": "ReEDSVariableGenerator"},
+      "resource_class": "resource_class",
       "region": "region",
       "solve_year": "solve_year",
       "technology": "technology",
@@ -3111,6 +3264,7 @@
       "category": "category",
       "owner_name": "owner_name",
       "owner_type": "owner_type",
+      "resource_class": "resource_class",
       "region": "region",
       "solve_year": "solve_year",
       "technology": "technology",
@@ -3136,12 +3290,14 @@
       {"operation": "head", "n": 8760},
       {"operation": "unpivot", "index": ["datetime", "profile_weather_year"], "variable_name": "technology_region", "value_name": "capacity_factor"},
       {"operation": "split", "column": "technology_region", "separator": "|", "index": 0, "output": "technology"},
-      {"operation": "split", "column": "technology_region", "separator": "|", "index": 1, "output": "region"}
+      {"operation": "split", "column": "technology_region", "separator": "|", "index": 1, "output": "resource_class"},
+      {"operation": "split", "column": "technology_region", "separator": "|", "index": 2, "output": "region"}
     ],
     "columns": {
       "capacity_factor": "capacity_factor",
       "datetime": "datetime",
       "region": "region",
+      "resource_class": "resource_class",
       "technology": "technology"
     }
   },
@@ -3156,6 +3312,7 @@
       "capacity_factor": "capacity_factor",
       "datetime": "datetime",
       "region_key": "region_key",
+      "resource_class": "resource_class",
       "technology_key": "technology_key"
     }
   },
@@ -3173,6 +3330,7 @@
       "owner_type": "owner_type",
       "region": "region",
       "region_key": "region_key",
+      "resource_class": "resource_class",
       "solve_year": "solve_year",
       "technology": "technology",
       "technology_key": "technology_key"
@@ -3182,7 +3340,7 @@
     "name": "renewable_profile_owner_rows",
     "source": "renewable_profile_keys",
     "operations": [
-      {"operation": "join", "source": "renewable_profile_owner_keys", "how": "inner", "on": ["technology_key", "region_key"], "columns": ["capacity", "category", "owner_name", "owner_type", "region", "solve_year", "technology"]},
+      {"operation": "join", "source": "renewable_profile_owner_keys", "how": "inner", "on": ["technology_key", "resource_class", "region_key"], "columns": ["capacity", "category", "owner_name", "owner_type", "region", "solve_year", "technology"]},
       {"operation": "multiply", "columns": ["capacity_factor", "capacity"], "output": "value"}
     ],
     "columns": {
