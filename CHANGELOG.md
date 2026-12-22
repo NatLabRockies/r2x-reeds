@@ -1,5 +1,32 @@
 # Changelog
 
+## [0.11.0](https://github.com/NatLabRockies/r2x-reeds/compare/v0.10.1...v0.11.0) (2026-12-22)
+
+
+### 🚀 Features
+
+* parse class-indexed ReEDS resources ([#153](https://github.com/NatLabRockies/r2x-reeds/issues/153)) ([500e819](https://github.com/NatLabRockies/r2x-reeds/commit/500e8196df072a470a0bdf4e2be2ef67a27146fc)), closes [#152](https://github.com/NatLabRockies/r2x-reeds/issues/152)
+
+
+### 🐛 Bug Fixes
+
+* identify gen retrieval correctly for multiple time-series generator ([#150](https://github.com/NatLabRockies/r2x-reeds/issues/150)) ([d034512](https://github.com/NatLabRockies/r2x-reeds/commit/d034512767bcd2b985c99a948c28504345335981))
+* resolve renewable profile matching across region casing ([#149](https://github.com/NatLabRockies/r2x-reeds/issues/149)) ([8b4917a](https://github.com/NatLabRockies/r2x-reeds/commit/8b4917a2abed233e3c474f796ed2ae3e14b6872e))
+
+
+### 📦 Build
+
+* **deps:** bump actions/setup-node from 4.4.0 to 7.2.0 ([#151](https://github.com/NatLabRockies/r2x-reeds/issues/151)) ([7c576b8](https://github.com/NatLabRockies/r2x-reeds/commit/7c576b86800480a610e5dcfcb0f691afe05dbd7b))
+* **deps:** bump actions/setup-python from 7.0.0 to 7.1.0 ([#135](https://github.com/NatLabRockies/r2x-reeds/issues/135)) ([27aa6cb](https://github.com/NatLabRockies/r2x-reeds/commit/27aa6cbf1fa5dd81c676c04c0f8f510251026457))
+* **deps:** bump amannn/action-semantic-pull-request ([#146](https://github.com/NatLabRockies/r2x-reeds/issues/146)) ([5229ef1](https://github.com/NatLabRockies/r2x-reeds/commit/5229ef17183175800f2d05d3deb3e88002f67303))
+* **deps:** bump googleapis/release-please-action from 5.0.0 to 5.0.2 ([#155](https://github.com/NatLabRockies/r2x-reeds/issues/155)) ([d29ba9a](https://github.com/NatLabRockies/r2x-reeds/commit/d29ba9a4da3593042d32c174d612ebaa889c0385))
+* **deps:** bump pypa/gh-action-pypi-publish from 1.14.2 to 1.14.3 ([#134](https://github.com/NatLabRockies/r2x-reeds/issues/134)) ([5166099](https://github.com/NatLabRockies/r2x-reeds/commit/516609917ddf91784ba1f064664dc1309f310dc8))
+
+
+### 🧪 Tests
+
+* add composable ReEDS input fixtures ([#144](https://github.com/NatLabRockies/r2x-reeds/issues/144)) ([0473f3d](https://github.com/NatLabRockies/r2x-reeds/commit/0473f3da36d8dbe2485e506efd47deb31ee840ce))
+
 ## [0.10.1](https://github.com/NatLabRockies/r2x-reeds/compare/v0.10.0...v0.10.1) (2026-12-01)
 
 
