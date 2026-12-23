@@ -76,11 +76,15 @@ def _validate_renewable_profile_keys(sources: Mapping[str, DecodedSource]) -> No
         if "|" not in header:
             continue
         parts = header.split("|")
-        if len(parts) != 3 or not all(parts):
+        if len(parts) == 2 and all(parts):
+            key = (parts[0].casefold(), "0", parts[1].casefold())
+        elif len(parts) == 3 and all(parts):
+            key = (parts[0].casefold(), parts[1].casefold(), parts[2].casefold())
+        else:
             raise ValueError(
-                f"renewable profile header {header!r} must contain technology, class, and region"
+                f"renewable profile header {header!r} must contain technology and region, "
+                "with an optional class"
             )
-        key = (parts[0].casefold(), parts[1].casefold(), parts[2].casefold())
         if key in headers:
             raise ValueError(
                 f"renewable profile headers {headers[key]!r} and {header!r} collide after casefolding"
@@ -204,8 +208,12 @@ class ReEDSParser(Plugin[ReEDSConfig]):
                     "reference_capacity": pl.Float64,
                 },
             }
+            psh_source_formats = {
+                "psh_energy_capacity": ("h5", "csv"),
+                "psh_reference_capacity": ("h5", "legacy_h5", "csv"),
+            }
             for name, schema in psh_source_schemas.items():
-                for source_format in ("h5", "csv"):
+                for source_format in psh_source_formats[name]:
                     initial_sources[f"{name}_{source_format}"] = TabularSource(
                         pl.DataFrame(schema=schema).lazy(),
                         PolarsTabularBackend(),
@@ -233,8 +241,8 @@ class ReEDSParser(Plugin[ReEDSConfig]):
             )
         )
         capacity_sources = {
-            "standard": "online_capacity",
-            "degraded": "online_capacity_degraded",
+            "standard": "online_capacity_selected",
+            "degraded": "online_capacity_degraded_selected",
         }
         placeholders = self.config.model_dump(mode="json")
         placeholders.update(

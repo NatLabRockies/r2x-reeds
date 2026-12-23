@@ -12,8 +12,11 @@
   {"name":"empty_region_year_value_rows","operations":[{"operation":"rows","schema":[{"name":"r","dtype":"string"},{"name":"t","dtype":"int64"},{"name":"value","dtype":"float64"}],"values":[]}]},
   {"name":"empty_psh_energy_capacity_rows","operations":[{"operation":"rows","schema":[{"name":"technology","dtype":"string"},{"name":"vintage","dtype":"string"},{"name":"region","dtype":"string"},{"name":"year","dtype":"int64"},{"name":"psh_energy_capacity","dtype":"float64"}],"values":[]}]},
   {"name":"empty_psh_reference_capacity_rows","operations":[{"operation":"rows","schema":[{"name":"technology","dtype":"string"},{"name":"vintage","dtype":"string"},{"name":"region","dtype":"string"},{"name":"year","dtype":"int64"},{"name":"reference_capacity","dtype":"float64"}],"values":[]}]},
+  {"name":"empty_online_capacity_rows","operations":[{"operation":"rows","schema":[{"name":"technology","dtype":"string"},{"name":"resource_class","dtype":"string"},{"name":"vintage","dtype":"string"},{"name":"region","dtype":"string"},{"name":"year","dtype":"int64"},{"name":"capacity","dtype":"float64"},{"name":"fuel_type","dtype":"string"}],"values":[]}]},
+  {"name":"online_capacity_selected","operations":[{"operation":"first_present","sources":["online_capacity","online_capacity_legacy","empty_online_capacity_rows"]},{"operation":"fill_null","columns":["resource_class"],"value":"0"}]},
+  {"name":"online_capacity_degraded_selected","operations":[{"operation":"first_present","sources":["online_capacity_degraded","online_capacity_degraded_legacy","empty_online_capacity_rows"]},{"operation":"fill_null","columns":["resource_class"],"value":"0"}]},
   {"name":"psh_energy_capacity","operations":[{"operation":"first_nonempty","sources":["psh_energy_capacity_h5","psh_energy_capacity_csv"],"fallback":"empty_psh_energy_capacity_rows"}]},
-  {"name":"psh_reference_capacity","operations":[{"operation":"first_nonempty","sources":["psh_reference_capacity_h5","psh_reference_capacity_csv"],"fallback":"empty_psh_reference_capacity_rows"}]},
+  {"name":"psh_reference_capacity","operations":[{"operation":"first_nonempty","sources":["psh_reference_capacity_h5","psh_reference_capacity_legacy_h5","psh_reference_capacity_csv"],"fallback":"empty_psh_reference_capacity_rows"}]},
   {"name":"empty_fom_water_upgrade_rows","operations":[{"operation":"rows","schema":[{"name":"technology","dtype":"string"},{"name":"source_technology","dtype":"string"},{"name":"target_technology","dtype":"string"}],"values":[]}]},
   {"name":"empty_fom_characteristic_rows","operations":[{"operation":"rows","schema":[{"name":"technology","dtype":"string"},{"name":"year","dtype":"string"},{"name":"variable","dtype":"string"},{"name":"fom_cost","dtype":"string"}],"values":[]}]},
   {"name":"empty_class_cost_vintage_rows","operations":[{"operation":"rows","schema":[{"name":"technology","dtype":"string"},{"name":"empty_year","dtype":"string"}],"values":[]}]},
@@ -1103,6 +1106,7 @@
     "operations": [
       {"operation": "casefold", "column": "i", "output": "technology"},
       {"operation": "casefold", "column": "v", "output": "vintage"},
+      {"operation": "fill_null", "columns": ["c"], "value": "0"},
       {"operation": "join", "source": "generator_selected_solve_years", "how": "inner", "on": ["t"], "columns": []},
       {"operation": "unique", "columns": ["technology", "c", "vintage", "t"], "keep": "first"}
     ],
@@ -3290,8 +3294,17 @@
       {"operation": "head", "n": 8760},
       {"operation": "unpivot", "index": ["datetime", "profile_weather_year"], "variable_name": "technology_region", "value_name": "capacity_factor"},
       {"operation": "split", "column": "technology_region", "separator": "|", "index": 0, "output": "technology"},
-      {"operation": "split", "column": "technology_region", "separator": "|", "index": 1, "output": "resource_class"},
-      {"operation": "split", "column": "technology_region", "separator": "|", "index": 2, "output": "region"}
+      {"operation": "split", "column": "technology_region", "separator": "|", "index": 1, "output": "class_or_region"},
+      {"operation": "split", "column": "technology_region", "separator": "|", "index": 2, "output": "region"},
+      {
+        "operation": "choose",
+        "column": "region",
+        "comparison": "is_null",
+        "then": {"value": "0"},
+        "otherwise": "class_or_region",
+        "output": "resource_class"
+      },
+      {"operation": "fill_null", "columns": ["region"], "from_columns": ["class_or_region"]}
     ],
     "columns": {
       "capacity_factor": "capacity_factor",

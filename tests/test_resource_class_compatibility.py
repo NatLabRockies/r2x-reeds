@@ -78,6 +78,46 @@ def test_pumped_storage_reference_reads_class_indexed_power(tmp_path: Path) -> N
     ).rows() == [("pumped-hydro", "init-1", "p1", 2030, 100.0)]
 
 
+def test_pumped_storage_reference_selects_legacy_capacity(tmp_path: Path) -> None:
+    outputs = tmp_path / "outputs"
+    outputs.mkdir()
+    with h5py.File(outputs / "outputs.h5", "w") as handle:
+        write_report(
+            handle,
+            "cap_ivrt",
+            i=["pumped-hydro"],
+            v=["init-1"],
+            r=["p1"],
+            t=[2030],
+            Value=[100.0],
+        )
+    store = DataStore(path=tmp_path)
+    store.load_file_mapping(ReEDSConfig.package_config_path() / "file_mapping.json")
+    source_names = (
+        "psh_reference_capacity_h5",
+        "psh_reference_capacity_legacy_h5",
+        "psh_reference_capacity_csv",
+    )
+    sources = DataReader().read_data_files([store[name] for name in source_names], folder_path=tmp_path)
+
+    tables = assemble_tables(
+        sources,
+        mapping_path=ReEDSConfig.package_config_path() / "table_mapping.json",
+        backend=PolarsTabularBackend(),
+        table_names=["psh_reference_capacity"],
+    )
+
+    assert list(tables["psh_reference_capacity"].iter_rows()) == [
+        {
+            "technology": "pumped-hydro",
+            "vintage": "init-1",
+            "region": "p1",
+            "year": 2030,
+            "reference_capacity": 100.0,
+        }
+    ]
+
+
 @pytest.mark.parametrize("source_name", ["cost_fom", "fom_upgrade_characteristics"])
 def test_plant_characteristics_keep_class_and_cost_columns(tmp_path: Path, source_name: str) -> None:
     inputs = tmp_path / "inputs_case"

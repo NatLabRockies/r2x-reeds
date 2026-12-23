@@ -33,10 +33,13 @@ loads its file mapping during preparation. See the
 [parsing tutorial](/r2x-reeds/tutorials/parse-run/) for context construction and
 the [public config source](https://github.com/NatLabRockies/r2x-reeds/blob/main/src/r2x_reeds/plugin_config.py).
 
-The parser requires class-indexed ReEDS data. Standard `cap_icvrt` and degraded
-`cap_deg_icvrt` reports must have a unique row per technology, class, vintage,
-region and solve year. Use `0` for resources without a class. Plant characteristics
-use `*i,c,t,variable,value`.
+The parser supports both class-indexed and legacy ReEDS outputs. It reads
+standard and degraded capacities from `cap_icvrt` and `cap_deg_icvrt`, or from
+the legacy `cap_ivrt` and `cap_deg_ivrt` groups. Legacy capacity and
+classless `cf_adj_t` rows are assigned resource class `0`. Class-indexed
+capacity reports must have a unique row per technology, class, vintage,
+region and solve year. Plant characteristics accept class-indexed
+`*i,c,t,variable,value` and legacy classless `*i,t,variable,value` rows.
 
 ## Configuration assets
 
@@ -68,8 +71,11 @@ With both flags disabled, hourly `max_active_power` is the capacity-factor
 profile multiplied by generator capacity. `apply_cf_adjustment=True` also
 multiplies renewable profiles by `capacity_factor_adjustment`, and
 `apply_ilr_adjustment=True` multiplies PV profiles by `inverter_loading_ratio`.
-The parser matches `cf_adj_t` by technology, class, vintage and year. It weights
+The parser matches `cf_adj_t` by technology, class, vintage and year (or
+technology, vintage and year for legacy classless reports). It weights
 vintage adjustments by capacity within each class, region and solve year.
+Renewable profile headers use `technology|class|region`; legacy
+`technology|region` headers are assigned class `0`.
 The flags are independent. When both are enabled, both
 factors apply to PV profiles. Missing required adjustment values are reported
 as input errors. Neither flag changes installed capacity, and ILR-adjusted
@@ -98,17 +104,19 @@ A missing or zero adjustment for different nonzero costs is an input error.
 #### Pumped-storage hydro duration
 
 Set `use_psh_energy_capacity_duration: true` to derive pumped-storage duration
-from reported `cap_energy_ivrt` (MWh) divided by matching `cap_icvrt` (MW). Matching
-uses technology, vintage, region, and solve year. The derived duration overrides
-the technology-level duration; battery and other storage duration handling is
-unchanged. With the option disabled (the default), these reports are not required.
+from reported `cap_energy_ivrt` (MWh) divided by matching `cap_icvrt` or legacy
+`cap_ivrt` (MW). Matching uses technology, vintage, region, and solve year.
+The derived duration overrides the technology-level duration; battery and
+other storage duration handling is unchanged. With the option disabled (the
+default), these reports are not required.
 
 When enabled, both reports are required for included, positive-capacity PSH after
 technology exclusions and the configured capacity threshold. Missing reports or
 matching rows, duplicate keys, and null, nonpositive, or nonfinite values fail
 explicitly. There is no technology-duration fallback. The reference denominator
-is `cap_icvrt`, even when `generator_capacity_source="degraded"`; selected power
-must match that reference within `rtol=1e-6` and `atol=1e-6 MW`.
+is the standard capacity report, even when
+`generator_capacity_source="degraded"`; selected power must match that
+reference within `rtol=1e-6` and `atol=1e-6 MW`.
 The table mapping selects the HDF5 or CSV report, and the parser resolves
 duration before generator splitting while leaving `energy_capacity` unset.
 
