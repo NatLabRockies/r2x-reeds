@@ -99,6 +99,64 @@ def test_wind_adjustments_weight_vintages_within_each_class(
     np.testing.assert_allclose(system.get_time_series(wind["2"]).data, [28.8, 14.4])
 
 
+@pytest.mark.parametrize(
+    ("mode", "expected_capacity", "expected_profile"),
+    [
+        ("standard", 60.0, [28.0, 11.2]),
+        ("degraded", 80.0, [38.0, 15.2]),
+    ],
+)
+def test_legacy_wind_outputs_preserve_classless_capacity_and_cf_adjustment(
+    wind_run: Path,
+    mode: Literal["standard", "degraded"],
+    expected_capacity: float,
+    expected_profile: list[float],
+) -> None:
+    with h5py.File(wind_run / "outputs/outputs.h5", "w") as handle:
+        write_report(
+            handle,
+            "cap_ivrt",
+            i=["wind-ons"] * 2,
+            v=["new1", "new2"],
+            r=["p1"] * 2,
+            t=[2032] * 2,
+            Value=[40.0, 20.0],
+        )
+        write_report(
+            handle,
+            "cap_deg_ivrt",
+            i=["wind-ons"] * 2,
+            v=["new1", "new2"],
+            r=["p1"] * 2,
+            t=[2032] * 2,
+            Value=[50.0, 30.0],
+        )
+        write_report(
+            handle,
+            "cf_adj_t",
+            i=["wind-ons"] * 2,
+            v=["new1", "new2"],
+            t=[2032] * 2,
+            Value=[0.8, 1.2],
+        )
+    write_hourly_profile_file(
+        wind_run / "inputs_case/recf.h5",
+        columns=["wind-ons|0|p1"],
+        values=np.asarray([[0.5], [0.2]]),
+    )
+
+    config = ReEDSConfig(
+        solve_year=2032, weather_year=2012, generator_capacity_source=mode, apply_cf_adjustment=True
+    )
+    result = ReEDSParser.from_context(PluginContext(config=config, store=DataStore(path=wind_run))).run()
+
+    assert result.system is not None
+    wind = next(iter(result.system.get_components(ReEDSVariableGenerator)))
+    assert wind.capacity == expected_capacity
+    assert wind.resource_class == "0"
+    np.testing.assert_allclose(result.system.get_time_series(wind).data, expected_profile)
+
+
 @pytest.mark.parametrize(("mode", "group"), [("standard", "cap_icvrt"), ("degraded", "cap_deg_icvrt")])
 def test_duplicate_capacity_key_cannot_inflate_wind_generation(
     wind_run: Path, mode: Literal["standard", "degraded"], group: str
