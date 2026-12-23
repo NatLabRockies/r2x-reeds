@@ -141,8 +141,12 @@ def test_legacy_wind_outputs_preserve_classless_capacity_and_cf_adjustment(
         )
     write_hourly_profile_file(
         wind_run / "inputs_case/recf.h5",
-        columns=["wind-ons|0|p1"],
+        columns=["wind-ons|p1"],
         values=np.asarray([[0.5], [0.2]]),
+    )
+    (wind_run / "inputs_case/plantcharout.csv").write_text(
+        "*i,t,variable,value\nwind-ons,2032,fom,100\n",
+        encoding="utf-8",
     )
 
     config = ReEDSConfig(

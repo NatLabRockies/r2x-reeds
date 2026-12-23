@@ -38,7 +38,8 @@ standard and degraded capacities from `cap_icvrt` and `cap_deg_icvrt`, or from
 the legacy `cap_ivrt` and `cap_deg_ivrt` groups. Legacy capacity and
 classless `cf_adj_t` rows are assigned resource class `0`. Class-indexed
 capacity reports must have a unique row per technology, class, vintage,
-region and solve year. Plant characteristics use `*i,c,t,variable,value`.
+region and solve year. Plant characteristics accept class-indexed
+`*i,c,t,variable,value` and legacy classless `*i,t,variable,value` rows.
 
 ## Configuration assets
 
@@ -73,6 +74,8 @@ multiplies renewable profiles by `capacity_factor_adjustment`, and
 The parser matches `cf_adj_t` by technology, class, vintage and year (or
 technology, vintage and year for legacy classless reports). It weights
 vintage adjustments by capacity within each class, region and solve year.
+Renewable profile headers use `technology|class|region`; legacy
+`technology|region` headers are assigned class `0`.
 The flags are independent. When both are enabled, both
 factors apply to PV profiles. Missing required adjustment values are reported
 as input errors. Neither flag changes installed capacity, and ILR-adjusted

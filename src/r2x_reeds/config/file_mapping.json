@@ -1000,18 +1000,13 @@
       "description": "Technology-class-year fixed O&M from processed plant characteristics in 2004$/MW/year",
       "units": "2004$/MW/year"
     },
-    "reader": {
-      "options": {
-        "new_columns": [
-          "technology",
-          "resource_class",
-          "year",
-          "variable",
-          "fom_cost"
-        ],
-        "infer_schema": false
-      }
-    }
+    "columns": [
+      {"name": "*i", "dtype": "string", "rename": "technology"},
+      {"name": "c", "dtype": "string", "rename": "resource_class", "required": false},
+      {"name": "t", "dtype": "string", "rename": "year"},
+      {"name": "variable", "dtype": "string"},
+      {"name": "value", "dtype": "string", "rename": "fom_cost"}
+    ]
   },
   {
     "name": "fom_upgrade_characteristics",
@@ -1021,18 +1016,13 @@
       "requirement": "optional",
       "units": "2004$/MW/year"
     },
-    "reader": {
-      "options": {
-        "new_columns": [
-          "technology",
-          "resource_class",
-          "year",
-          "variable",
-          "fom_cost"
-        ],
-        "infer_schema": false
-      }
-    }
+    "columns": [
+      {"name": "*i", "dtype": "string", "rename": "technology"},
+      {"name": "c", "dtype": "string", "rename": "resource_class", "required": false},
+      {"name": "t", "dtype": "string", "rename": "year"},
+      {"name": "variable", "dtype": "string"},
+      {"name": "value", "dtype": "string", "rename": "fom_cost"}
+    ]
   },
   {
     "name": "fom_hydro",

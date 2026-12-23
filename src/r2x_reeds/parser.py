@@ -76,11 +76,15 @@ def _validate_renewable_profile_keys(sources: Mapping[str, DecodedSource]) -> No
         if "|" not in header:
             continue
         parts = header.split("|")
-        if len(parts) != 3 or not all(parts):
+        if len(parts) == 2 and all(parts):
+            key = (parts[0].casefold(), "0", parts[1].casefold())
+        elif len(parts) == 3 and all(parts):
+            key = (parts[0].casefold(), parts[1].casefold(), parts[2].casefold())
+        else:
             raise ValueError(
-                f"renewable profile header {header!r} must contain technology, class, and region"
+                f"renewable profile header {header!r} must contain technology and region, "
+                "with an optional class"
             )
-        key = (parts[0].casefold(), parts[1].casefold(), parts[2].casefold())
         if key in headers:
             raise ValueError(
                 f"renewable profile headers {headers[key]!r} and {header!r} collide after casefolding"

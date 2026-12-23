@@ -3294,8 +3294,17 @@
       {"operation": "head", "n": 8760},
       {"operation": "unpivot", "index": ["datetime", "profile_weather_year"], "variable_name": "technology_region", "value_name": "capacity_factor"},
       {"operation": "split", "column": "technology_region", "separator": "|", "index": 0, "output": "technology"},
-      {"operation": "split", "column": "technology_region", "separator": "|", "index": 1, "output": "resource_class"},
-      {"operation": "split", "column": "technology_region", "separator": "|", "index": 2, "output": "region"}
+      {"operation": "split", "column": "technology_region", "separator": "|", "index": 1, "output": "class_or_region"},
+      {"operation": "split", "column": "technology_region", "separator": "|", "index": 2, "output": "region"},
+      {
+        "operation": "choose",
+        "column": "region",
+        "comparison": "is_null",
+        "then": {"value": "0"},
+        "otherwise": "class_or_region",
+        "output": "resource_class"
+      },
+      {"operation": "fill_null", "columns": ["region"], "from_columns": ["class_or_region"]}
     ],
     "columns": {
       "capacity_factor": "capacity_factor",
