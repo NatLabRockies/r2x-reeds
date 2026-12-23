@@ -180,6 +180,66 @@
     }
   },
   {
+    "name": "online_capacity_legacy",
+    "relative_fpath": "outputs/outputs.h5",
+    "info": {
+      "description": "Legacy online capacity by region, technology, and technology vintage",
+      "requirement": "optional",
+      "units": "MW"
+    },
+    "columns": [
+      {"name": "i", "dtype": "string", "rename": "technology"},
+      {"name": "c", "dtype": "string", "rename": "resource_class", "required": false},
+      {"name": "v", "dtype": "string", "rename": "vintage"},
+      {"name": "r", "dtype": "string", "rename": "region"},
+      {"name": "t", "dtype": "int64", "rename": "year"},
+      {"name": "Value", "dtype": "float64", "rename": "capacity"},
+      {"name": "fuel_type", "dtype": "string", "required": false}
+    ],
+    "reader": {
+      "format": "hdf5",
+      "options": {
+        "group_key": "cap_ivrt",
+        "columns_key": "columns",
+        "columns_as_datasets": true
+      }
+    },
+    "proc_spec": {
+      "steps": [{"op": "lowercase"}],
+      "kind": "tabular"
+    }
+  },
+  {
+    "name": "online_capacity_degraded_legacy",
+    "relative_fpath": "outputs/outputs.h5",
+    "info": {
+      "description": "Legacy degradation-adjusted online capacity by region, technology, and vintage",
+      "requirement": "optional",
+      "units": "MW"
+    },
+    "columns": [
+      {"name": "i", "dtype": "string", "rename": "technology"},
+      {"name": "c", "dtype": "string", "rename": "resource_class", "required": false},
+      {"name": "v", "dtype": "string", "rename": "vintage"},
+      {"name": "r", "dtype": "string", "rename": "region"},
+      {"name": "t", "dtype": "int64", "rename": "year"},
+      {"name": "Value", "dtype": "float64", "rename": "capacity"},
+      {"name": "fuel_type", "dtype": "string", "required": false}
+    ],
+    "reader": {
+      "format": "hdf5",
+      "options": {
+        "group_key": "cap_deg_ivrt",
+        "columns_key": "columns",
+        "columns_as_datasets": true
+      }
+    },
+    "proc_spec": {
+      "steps": [{"op": "lowercase"}],
+      "kind": "tabular"
+    }
+  },
+  {
     "name": "hydrogen_production_capacity_input",
     "relative_fpath": "outputs/outputs.h5",
     "info": {
@@ -746,7 +806,7 @@
     },
     "columns": [
       {"name": "i", "dtype": "string"},
-      {"name": "c", "dtype": "string"},
+      {"name": "c", "dtype": "string", "required": false},
       {"name": "v", "dtype": "string"},
       {"name": "t", "dtype": "int64"},
       {"name": "Value", "dtype": "float64", "rename": "value"}
@@ -2401,6 +2461,31 @@
       "format": "hdf5",
       "options": {
         "group_key": "cap_icvrt",
+        "columns_key": "columns",
+        "columns_as_datasets": true
+      }
+    },
+    "proc_spec": {"steps": [{"op": "lowercase"}], "kind": "tabular"}
+  },
+  {
+    "name": "psh_reference_capacity_legacy_h5",
+    "relative_fpath": "outputs/outputs.h5",
+    "info": {
+      "description": "Reference cap_ivrt power basis for PSH duration",
+      "requirement": "optional",
+      "units": "MW"
+    },
+    "columns": [
+      {"name": "i", "dtype": "string", "rename": "technology"},
+      {"name": "v", "dtype": "string", "rename": "vintage"},
+      {"name": "r", "dtype": "string", "rename": "region"},
+      {"name": "t", "dtype": "int64", "rename": "year"},
+      {"name": "Value", "dtype": "float64", "rename": "reference_capacity"}
+    ],
+    "reader": {
+      "format": "hdf5",
+      "options": {
+        "group_key": "cap_ivrt",
         "columns_key": "columns",
         "columns_as_datasets": true
       }
