@@ -29,8 +29,8 @@ Complete [installation](/r2x-reeds/getting-started/installation/),
 [environment setup](/r2x-reeds/getting-started/environment/) and
 [verification](/r2x-reeds/getting-started/verify/). Keep that environment active and
 work in your empty `reeds-example` directory. Use a version of `r2x-reeds` that
-reads `cap_icvrt` and `r2x-core` 1.0 or later. If the published package still
-expects `cap_ivrt`, use the [source checkout](/r2x-reeds/contributors/#source-checkout).
+supports both class-indexed and legacy capacity outputs, with `r2x-core` 1.0 or
+later.
 
 ## Download sample data separately
 

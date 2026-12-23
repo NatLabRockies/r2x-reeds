@@ -63,11 +63,12 @@ regions, generators and demand before adding modifiers.
 Choose the capacity series explicitly with
 `ReEDSConfig(generator_capacity_source="degraded")` or
 `ReEDSConfig(generator_capacity_source="standard")`. These select
-`online_capacity_degraded` (HDF5 group `cap_deg_icvrt`) or `online_capacity`
-(`cap_icvrt`) respectively. Check that the selected group includes `c` for
-resource class. Each `(i, c, v, r, t)` key must occur only once. A missing
-selected source is an input error, not a request to use the other capacity
-series. The two series need not have the same MW values.
+`online_capacity_degraded` (HDF5 group `cap_deg_icvrt`, or legacy
+`cap_deg_ivrt`) or `online_capacity` (`cap_icvrt`, or legacy `cap_ivrt`)
+respectively. Class-indexed reports require `c`; legacy reports are classless
+and are assigned class `0`. Capacity keys must be unique for their schema. A
+missing selected source is an input error, not a request to use the other
+capacity series. The two series need not have the same MW values.
 
 ## `invalid HDF5 signature` or `file signature not found`
 
